@@ -1,0 +1,290 @@
+<title>NetLab 数通实验室使用手册</title>
+<p>本手册对应 2026-11-27 的本地预览版本（含模拟抓包功能）。NetLab 是纯前端数通模拟器：设备命令行、二层转发、三层路由、防火墙域间策略、无线关联与 DHCP 全部由浏览器内引擎计算，不依赖真实虚拟机与网卡。命令语法对齐华三 Comware 与华为 VRP，操作习惯对齐 HCL；文中所有接口、报文均为模拟对象。</p>
+<h1 seq="auto">运行形态与界面布局</h1>
+<h2 seq="auto">运行形态</h2>
+<table>
+<colgroup><col width="180"/><col width="260"/><col width="380"/></colgroup>
+<thead><tr><th background-color="light-gray"><p>形态</p></th><th background-color="light-gray"><p>入口</p></th><th background-color="light-gray"><p>说明</p></th></tr></thead>
+<tbody>
+<tr><td><p>浏览器本地预览</p></td><td><p>npm run dev（默认端口 5199）</p></td><td><p>功能最全的最新版本；可加 --host 0.0.0.0 监听局域网，但校园网存在终端隔离，同网段他人通常无法直连</p></td></tr>
+<tr><td><p>Windows 便携版</p></td><td><p>release 目录 NetLab-0.1.0-x64-portable.exe</p></td><td><p>双击即用、无需安装；为较早构建，不含抓包、注释、框选等新功能，且文本注释受 Electron 限制（见已知边界）</p></td></tr>
+</tbody>
+</table>
+<h2 seq="auto">界面布局</h2>
+<ul>
+<li>左侧设备栏：路由器、交换机、防火墙、无线、终端五类，白底展开列表或收缩类别栏两种形态；拖拽型号到画布添加一台，单击型号进入连续添加，右键或 Esc 退出。</li>
+<li>中间画布：设备、连线、注释的放置与编辑区，支持框选、平移、缩放。</li>
+<li>右侧 dock：自由工作台为状态、设备透视、抓包三个页签；闯关实验为任务、设备透视、抓包。状态页签含接口状态表与拓扑汇总。</li>
+<li>顶部工具栏：工程新建/打开/保存、撤销重做、缩放与适应画布、网格/接口名/设备名显示开关、框选与平移切换、全部启动/停止、示例拓扑、文本/矩形/椭圆注释、工作区截图；闯关模式另有重置本关与命令对照表。</li>
+<li>终端：每台设备独立浮动窗口，可多开、拖动、级联，不做聚合终端。</li>
+</ul>
+<h1 seq="auto">设备型号与接口约定</h1>
+<table>
+<colgroup><col width="120"/><col width="220"/><col width="160"/><col width="320"/></colgroup>
+<thead><tr><th background-color="light-gray"><p>类别</p></th><th background-color="light-gray"><p>型号</p></th><th background-color="light-gray"><p>接口</p></th><th background-color="light-gray"><p>角色与能力</p></th></tr></thead>
+<tbody>
+<tr><td><p>路由器</p></td><td><p>MSR36-20 / MSR26-00</p></td><td><p>4 GE / 2 GE</p></td><td><p>物理口与子接口配 IP、静态路由、OSPF、ACL、NAT、DHCP 服务器；不支持二层 VLAN 表与 port 命令</p></td></tr>
+<tr><td><p>二层交换机</p></td><td><p>S5820 / S5130</p></td><td><p>6 GE / 8 GE</p></td><td><p>VLAN、Access/Trunk；不支持接口 IP、Vlanif、静态路由、OSPF</p></td></tr>
+<tr><td><p>三层交换机</p></td><td><p>S6850</p></td><td><p>6 GE</p></td><td><p>二层能力加 Vlanif 网关、物理口切路由模式、静态路由、OSPF、DHCP 服务器</p></td></tr>
+<tr><td><p>防火墙</p></td><td><p>F1060 / F1090</p></td><td><p>8 GE / 12 GE</p></td><td><p>安全域（Trust/Untrust/DMZ）与域间策略，域间默认拒绝、有状态回程；子接口、NAT、ACL、DHCP 服务器</p></td></tr>
+<tr><td><p>无线控制器</p></td><td><p>WX3024H / WX3520H</p></td><td><p>24 GE / 8 GE</p></td><td><p>集中管理 Fit AP：服务模板、AP 登记、射频开关；预置 Vlanif1；DHCP 服务器</p></td></tr>
+<tr><td><p>Fit AP</p></td><td><p>WA4320i-ACN / WA5320</p></td><td><p>1 GE 上行 + Radio 1</p></td><td><p>本地拒绝配置命令，仅 display 查看；配置在 AC 下发</p></td></tr>
+<tr><td><p>有线终端</p></td><td><p>PC / Client / Server</p></td><td><p>Eth0</p></td><td><p>ipconfig / ping / tracert / arp -a</p></td></tr>
+<tr><td><p>无线终端</p></td><td><p>Phone</p></td><td><p>Wlan0</p></td><td><p>ssid 关联、静态或 DHCP 地址；与 AP 之间为无线虚拟链路，按射频范围自动建立</p></td></tr>
+</tbody>
+</table>
+<p>接口编号约定：路由器与防火墙物理口从 GE0/0/0 起，交换机与 AC 从 GE0/0/1 起；子接口形如 GE0/0/0.10，Vlanif 形如 Vlanif10。命令行支持简写与前缀匹配（如 dis ip int b、int g0/0/1），接口名大小写与空格不敏感。</p>
+<h1 seq="auto">画布操作</h1>
+<table>
+<colgroup><col width="200"/><col width="620"/></colgroup>
+<thead><tr><th background-color="light-gray"><p>操作</p></th><th background-color="light-gray"><p>方式</p></th></tr></thead>
+<tbody>
+<tr><td><p>添加设备</p></td><td><p>侧栏拖拽单台；单击型号连续添加，右键或 Esc 退出</p></td></tr>
+<tr><td><p>连线</p></td><td><p>右键设备选连线（或工具栏连线模式），依次在弹出端口选择器中点选两端接口；无线终端与 AP 之间无需连线，按射频范围自动关联</p></td></tr>
+<tr><td><p>打开终端</p></td><td><p>双击设备，或右键选启动命令行终端</p></td></tr>
+<tr><td><p>设备右键菜单</p></td><td><p>启动/停止、启动命令行终端、配置、连线、重命名、删除；无线终端另含抓包无线关联</p></td></tr>
+<tr><td><p>连线右键菜单</p></td><td><p>开始抓包/停止抓包、删除连线</p></td></tr>
+<tr><td><p>选择与多选</p></td><td><p>空白处左键拖拽框选（实时选框）；Ctrl 或 Shift 加选；Ctrl+单击切换单台选中；选中组可整体拖动</p></td></tr>
+<tr><td><p>删除</p></td><td><p>Delete 删除选中的设备、连线或注释</p></td></tr>
+<tr><td><p>平移</p></td><td><p>按住空格+左键拖拽、中键拖拽，或工具栏手形按钮切换平移模式</p></td></tr>
+<tr><td><p>缩放</p></td><td><p>滚轮以光标为中心缩放（0.35–2.5 倍），工具栏放大/缩小/适应画布</p></td></tr>
+<tr><td><p>注释</p></td><td><p>工具栏文本/矩形/椭圆按钮进入放置模式，点击画布放置；拖动移动，双击文本编辑，Delete 删除；随工程 JSON 保存</p></td></tr>
+<tr><td><p>显示控制</p></td><td><p>工具栏开关网格、接口名、设备名（HCL 显示控制习惯）</p></td></tr>
+<tr><td><p>工作区截图</p></td><td><p>相机按钮导出当前画布 PNG（含连线、设备框、名称与注释）</p></td></tr>
+</tbody>
+</table>
+<h2 seq="auto">画布快捷键</h2>
+<table>
+<colgroup><col width="240"/><col width="580"/></colgroup>
+<thead><tr><th background-color="light-gray"><p>按键</p></th><th background-color="light-gray"><p>作用</p></th></tr></thead>
+<tbody>
+<tr><td><p>Ctrl+A</p></td><td><p>全选设备与注释</p></td></tr>
+<tr><td><p>Ctrl+C / Ctrl+X / Ctrl+V</p></td><td><p>复制 / 剪切 / 粘贴选中组（含组内连线，粘贴自动改名并偏移）</p></td></tr>
+<tr><td><p>Ctrl+S / Ctrl+O / Ctrl+N</p></td><td><p>保存工程 JSON / 打开工程 / 新建工程</p></td></tr>
+<tr><td><p>Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y</p></td><td><p>撤销 / 重做（快照式，上限 60 步）</p></td></tr>
+<tr><td><p>Delete</p></td><td><p>删除选中对象</p></td></tr>
+<tr><td><p>Esc</p></td><td><p>清空选区、退出连线/放置/连续添加等当前模式</p></td></tr>
+</tbody>
+</table>
+<p>输入框聚焦时以上快捷键不生效，避免与打字冲突。</p>
+<h1 seq="auto">终端视图与编辑习惯</h1>
+<h2 seq="auto">视图层级</h2>
+<table>
+<colgroup><col width="180"/><col width="330"/><col width="310"/></colgroup>
+<thead><tr><th background-color="light-gray"><p>视图</p></th><th background-color="light-gray"><p>进入命令</p></th><th background-color="light-gray"><p>提示符示例</p></th></tr></thead>
+<tbody>
+<tr><td><p>用户视图</p></td><td><p>登录即进入</p></td><td><p>&lt;R1&gt;</p></td></tr>
+<tr><td><p>系统视图</p></td><td><p>system-view（简写 sys）</p></td><td><p>[R1]</p></td></tr>
+<tr><td><p>接口视图</p></td><td><p>interface GE0/0/1、int vlanif10、int g0/0/0.10</p></td><td><p>[R1-GigabitEthernet0/0/1]</p></td></tr>
+<tr><td><p>VLAN 视图</p></td><td><p>vlan 10</p></td><td><p>[R1-vlan10]</p></td></tr>
+<tr><td><p>OSPF / 区域视图</p></td><td><p>ospf 1 → area 0</p></td><td><p>[R1-ospf-1] / [R1-ospf-1-area-0.0.0.0]</p></td></tr>
+<tr><td><p>ACL 视图</p></td><td><p>acl 2000</p></td><td><p>[R1-acl-basic-2000]</p></td></tr>
+<tr><td><p>安全域 / 策略 / 规则视图</p></td><td><p>security-zone name Trust → quit → security-policy ip → rule name t2u</p></td><td><p>[R1-zone-Trust] / [R1-policy-ip] / [R1-policy-ip-rule-t2u]</p></td></tr>
+<tr><td><p>无线模板 / AP / 射频视图</p></td><td><p>wlan service-template 1 → quit → wlan ap ap1 model WA4320i-ACN → radio 1</p></td><td><p>[R1-wlan-st-1] / [R1-wlan-ap-ap1] / [R1-wlan-ap-ap1-radio-1]</p></td></tr>
+<tr><td><p>DHCP 地址池视图</p></td><td><p>dhcp server ip-pool pool1</p></td><td><p>[R1-dhcp-pool-pool1]</p></td></tr>
+</tbody>
+</table>
+<p>quit 逐级返回，return 或 Ctrl+Z 直接回用户视图；系统视图及多数子视图内可直接 interface 跳转切换接口。提示符为示意，实际以设备名为准。</p>
+<h2 seq="auto">终端编辑热键</h2>
+<p>与 Comware 命令行编辑习惯一致，终端内输入 display hotkey 可随时查看本表。</p>
+<table>
+<colgroup><col width="160"/><col width="330"/><col width="160"/><col width="170"/></colgroup>
+<thead><tr><th background-color="light-gray"><p>按键</p></th><th background-color="light-gray"><p>作用</p></th><th background-color="light-gray"><p>按键</p></th><th background-color="light-gray"><p>作用</p></th></tr></thead>
+<tbody>
+<tr><td><p>Ctrl+A / Ctrl+E</p></td><td><p>光标到行首 / 行尾</p></td><td><p>Ctrl+B / Ctrl+F</p></td><td><p>光标左移 / 右移一字符</p></td></tr>
+<tr><td><p>Ctrl+H / Ctrl+D</p></td><td><p>删光标左一字符 / 删光标处字符</p></td><td><p>Ctrl+W</p></td><td><p>删光标左一个词</p></td></tr>
+<tr><td><p>Ctrl+X / Ctrl+Y</p></td><td><p>删行首到光标 / 删光标到行尾</p></td><td><p>Ctrl+P / Ctrl+N</p></td><td><p>历史上一条 / 下一条（同 ↑↓）</p></td></tr>
+<tr><td><p>Ctrl+R</p></td><td><p>重显当前行</p></td><td><p>Ctrl+C</p></td><td><p>清空当前行；自动配置播报中打断</p></td></tr>
+<tr><td><p>Ctrl+Z</p></td><td><p>回用户视图</p></td><td><p>Ctrl+D</p></td><td><p>自动配置播报中打断</p></td></tr>
+<tr><td><p>Esc+B / Esc+D</p></td><td><p>光标回退一个词 / 删到词尾</p></td><td><p>Tab / ?</p></td><td><p>补全当前词 / 列出候选与帮助</p></td></tr>
+</tbody>
+</table>
+<p>其他终端习惯：↑↓ 翻历史（保留 50 条），display history-command 查看历史；clear 或 cls 清屏；save 保存配置并清除未保存标记；日志区文本可选中复制，选中时点击日志不会抢走输入焦点。</p>
+<h1 seq="auto">网络设备的命令参考</h1>
+<h2 seq="auto">全视图通用命令</h2>
+<table>
+<colgroup><col width="280"/><col width="540"/></colgroup>
+<thead><tr><th background-color="light-gray"><p>命令</p></th><th background-color="light-gray"><p>作用与说明</p></th></tr></thead>
+<tbody>
+<tr><td><p>quit / return</p></td><td><p>返回上一级视图 / 直接回用户视图</p></td></tr>
+<tr><td><p>display …</p></td><td><p>查看类命令，见 display 子命令表；任意视图可用</p></td></tr>
+<tr><td><p>ping &lt;ip&gt; / tracert &lt;ip&gt;</p></td><td><p>连通性测试 / 路径追踪；ping 成功时画布对应连线闪烁</p></td></tr>
+<tr><td><p>save</p></td><td><p>保存当前配置（模拟写存储），同时清除工程未保存标记</p></td></tr>
+<tr><td><p>clear / cls</p></td><td><p>清屏</p></td></tr>
+</tbody>
+</table>
+<h2 seq="auto">用户视图与系统视图</h2>
+<table>
+<colgroup><col width="300"/><col width="180"/><col width="340"/></colgroup>
+<thead><tr><th background-color="light-gray"><p>命令</p></th><th background-color="light-gray"><p>适用设备</p></th><th background-color="light-gray"><p>作用</p></th></tr></thead>
+<tbody>
+<tr><td><p>system-view</p></td><td><p>全部网络设备</p></td><td><p>用户视图进入系统视图</p></td></tr>
+<tr><td><p>sysname &lt;name&gt;</p></td><td><p>全部网络设备</p></td><td><p>改主机名，画布设备名同步</p></td></tr>
+<tr><td><p>interface &lt;name&gt;</p></td><td><p>全部网络设备</p></td><td><p>进入接口视图；Vlanif 与子接口不存在时自动创建</p></td></tr>
+<tr><td><p>vlan &lt;id&gt; / vlan batch &lt;ids&gt; / undo vlan &lt;ids&gt;</p></td><td><p>除路由器外</p></td><td><p>创建并进入 VLAN / 批量创建 / 删除（VLAN 1 不可删）</p></td></tr>
+<tr><td><p>ip route-static &lt;dst&gt; &lt;mask|prefix&gt; &lt;nh&gt; [preference &lt;n&gt;]</p></td><td><p>除二层交换机外</p></td><td><p>静态路由，默认优先级 60，范围 1–255；undo ip route-static 按目的/掩码/下一跳匹配删除</p></td></tr>
+<tr><td><p>ospf [pid] [router-id &lt;ip&gt;] / undo ospf</p></td><td><p>除二层交换机外</p></td><td><p>启动并进入 OSPF 进程 / 删除进程</p></td></tr>
+<tr><td><p>acl [number] &lt;2000-2999&gt;</p></td><td><p>全部网络设备</p></td><td><p>创建并进入基本 ACL，缺省 2000</p></td></tr>
+<tr><td><p>security-zone name &lt;zone&gt;</p></td><td><p>防火墙</p></td><td><p>进入安全域视图，预置 Trust/Untrust/DMZ，可自建</p></td></tr>
+<tr><td><p>security-policy ip</p></td><td><p>防火墙</p></td><td><p>进入域间策略视图</p></td></tr>
+<tr><td><p>wlan service-template &lt;id&gt; / wlan ap &lt;name&gt; model &lt;model&gt; / wlan auto-ap enable</p></td><td><p>AC</p></td><td><p>服务模板 / AP 登记 / 允许 AP 自动上线；undo wlan auto-ap、undo wlan ap &lt;name&gt;、undo wlan service-template &lt;id&gt; 删除</p></td></tr>
+<tr><td><p>dhcp enable / undo dhcp / dhcp server ip-pool &lt;name&gt;</p></td><td><p>路由器、三层交换机、AC</p></td><td><p>DHCP 服务器开关 / 进入地址池视图</p></td></tr>
+</tbody>
+</table>
+<h2 seq="auto">接口视图</h2>
+<table>
+<colgroup><col width="320"/><col width="180"/><col width="320"/></colgroup>
+<thead><tr><th background-color="light-gray"><p>命令</p></th><th background-color="light-gray"><p>适用接口</p></th><th background-color="light-gray"><p>作用与限制</p></th></tr></thead>
+<tbody>
+<tr><td><p>ip address &lt;ip&gt; &lt;mask|prefix&gt; / undo ip address</p></td><td><p>路由口、子接口、Vlanif</p></td><td><p>配 IP；二层交换机物理口拒绝；三层交换机物理口需先切路由模式</p></td></tr>
+<tr><td><p>shutdown / undo shutdown</p></td><td><p>全部接口</p></td><td><p>关闭 / 开启接口，连线状态随之变灰/变绿</p></td></tr>
+<tr><td><p>description &lt;text&gt;</p></td><td><p>全部接口</p></td><td><p>接口描述</p></td></tr>
+<tr><td><p>port link-mode route（华三）/ undo portswitch（华为）</p></td><td><p>三层交换机物理口</p></td><td><p>二层交换口切三层路由口</p></td></tr>
+<tr><td><p>port link-type access / trunk</p></td><td><p>除路由器外</p></td><td><p>端口模式；切 trunk 自动放行 VLAN 1</p></td></tr>
+<tr><td><p>port access vlan &lt;id&gt;（华三）/ port default vlan &lt;id&gt;（华为）</p></td><td><p>除路由器外</p></td><td><p>Access 口划 VLAN；跨厂商语法会报错并提示正确写法</p></td></tr>
+<tr><td><p>port trunk permit vlan &lt;ids|all&gt;（华三）/ port trunk allow-pass vlan &lt;ids|all&gt;（华为）</p></td><td><p>Trunk 口</p></td><td><p>放行 VLAN 列表，需先 port link-type trunk</p></td></tr>
+<tr><td><p>port trunk pvid vlan &lt;id&gt;</p></td><td><p>Trunk 口</p></td><td><p>改 native VLAN</p></td></tr>
+<tr><td><p>vlan-type dot1q vid &lt;id&gt;（华三）/ dot1q termination vid &lt;id&gt;（华为）</p></td><td><p>路由器、防火墙子接口</p></td><td><p>单臂路由子接口终结 VLAN 标签</p></td></tr>
+<tr><td><p>nat outbound &lt;acl&gt;</p></td><td><p>路由口、子接口</p></td><td><p>Easy IP 出方向转换，引用基本 ACL</p></td></tr>
+<tr><td><p>display this</p></td><td><p>接口视图</p></td><td><p>查看当前接口配置段</p></td></tr>
+</tbody>
+</table>
+<h2 seq="auto">VLAN、OSPF、ACL 视图</h2>
+<table>
+<colgroup><col width="320"/><col width="500"/></colgroup>
+<thead><tr><th background-color="light-gray"><p>命令</p></th><th background-color="light-gray"><p>作用</p></th></tr></thead>
+<tbody>
+<tr><td><p>name &lt;vlan-name&gt;（VLAN 视图）</p></td><td><p>VLAN 命名</p></td></tr>
+<tr><td><p>port &lt;interface&gt;（VLAN 视图）</p></td><td><p>华三快捷写法：把接口以 Access 方式加入当前 VLAN</p></td></tr>
+<tr><td><p>area &lt;id&gt;（OSPF 视图）</p></td><td><p>进入区域视图，支持 0 或 0.0.0.0 写法</p></td></tr>
+<tr><td><p>network &lt;ip&gt; &lt;wildcard&gt; / undo network &lt;ip&gt; &lt;wildcard&gt;（区域视图）</p></td><td><p>反掩码宣告 / 撤销宣告；邻居与路由由引擎实时计算</p></td></tr>
+<tr><td><p>rule [id] permit|deny source &lt;ip|any&gt; [wildcard]（ACL 视图）</p></td><td><p>添加规则；不写 id 按步长 5 自动编号</p></td></tr>
+</tbody>
+</table>
+<h2 seq="auto">防火墙安全域与域间策略视图</h2>
+<table>
+<colgroup><col width="320"/><col width="500"/></colgroup>
+<thead><tr><th background-color="light-gray"><p>命令</p></th><th background-color="light-gray"><p>作用</p></th></tr></thead>
+<tbody>
+<tr><td><p>import interface &lt;name&gt; / undo import interface &lt;name&gt;（安全域视图）</p></td><td><p>物理接口划入 / 移出当前域；同一接口只属一个域</p></td></tr>
+<tr><td><p>rule name &lt;name&gt; / undo rule name &lt;name&gt;（策略视图）</p></td><td><p>创建并进入规则 / 删除规则；新规则缺省 deny</p></td></tr>
+<tr><td><p>source-zone &lt;zone&gt; / destination-zone &lt;zone&gt;（规则视图）</p></td><td><p>匹配源域 / 目的域</p></td></tr>
+<tr><td><p>source-ip &lt;ip&gt; &lt;mask|any&gt; / destination-ip &lt;ip&gt; &lt;mask|any&gt;（规则视图）</p></td><td><p>匹配源 / 目的地址，any 表示不限</p></td></tr>
+<tr><td><p>action pass / action deny（规则视图）</p></td><td><p>放行 / 拒绝；域间默认拒绝，放行后回程流量有状态自动允许</p></td></tr>
+</tbody>
+</table>
+<h2 seq="auto">无线视图（AC 上配置）</h2>
+<table>
+<colgroup><col width="320"/><col width="500"/></colgroup>
+<thead><tr><th background-color="light-gray"><p>命令</p></th><th background-color="light-gray"><p>作用</p></th></tr></thead>
+<tbody>
+<tr><td><p>ssid &lt;name&gt;（服务模板视图）</p></td><td><p>设置模板 SSID</p></td></tr>
+<tr><td><p>service-template enable / undo service-template enable（服务模板视图）</p></td><td><p>启用 / 停用模板</p></td></tr>
+<tr><td><p>serial-id &lt;id&gt;（AP 视图）</p></td><td><p>登记 AP 序列号；在 AP 本机 display device manuinfo 可查</p></td></tr>
+<tr><td><p>radio &lt;n&gt;（AP 视图）</p></td><td><p>进入射频视图</p></td></tr>
+<tr><td><p>radio enable / undo radio enable（射频视图）</p></td><td><p>启用 / 关闭射频</p></td></tr>
+<tr><td><p>service-template &lt;id&gt;（射频视图）</p></td><td><p>射频绑定服务模板；绑定并启用后 AP 上线、广播 SSID</p></td></tr>
+</tbody>
+</table>
+<h2 seq="auto">DHCP 地址池视图</h2>
+<table>
+<colgroup><col width="320"/><col width="500"/></colgroup>
+<thead><tr><th background-color="light-gray"><p>命令</p></th><th background-color="light-gray"><p>作用</p></th></tr></thead>
+<tbody>
+<tr><td><p>network &lt;ip&gt; mask &lt;mask|prefix&gt;</p></td><td><p>地址池网段</p></td></tr>
+<tr><td><p>gateway-list &lt;ip&gt;</p></td><td><p>下发给客户端的网关</p></td></tr>
+</tbody>
+</table>
+<p>客户端在同广播域执行 ipconfig dhcp 后从网段 .10 起分配租约；display dhcp 查看服务器与池状态。</p>
+<h2 seq="auto">display 子命令</h2>
+<table>
+<colgroup><col width="300"/><col width="520"/></colgroup>
+<thead><tr><th background-color="light-gray"><p>子命令</p></th><th background-color="light-gray"><p>输出内容</p></th></tr></thead>
+<tbody>
+<tr><td><p>display version</p></td><td><p>软件版本、型号、模拟 CPU/内存/Flash</p></td></tr>
+<tr><td><p>display clock</p></td><td><p>当前系统时间（UTC+8）</p></td></tr>
+<tr><td><p>display hotkey</p></td><td><p>命令行编辑热键表</p></td></tr>
+<tr><td><p>display history-command</p></td><td><p>本终端历史命令</p></td></tr>
+<tr><td><p>display acl [编号]</p></td><td><p>ACL 规则列表（Comware 显示格式，step 5）</p></td></tr>
+<tr><td><p>display nat</p></td><td><p>各接口 nat outbound 绑定</p></td></tr>
+<tr><td><p>display current-configuration</p></td><td><p>当前全部配置段</p></td></tr>
+<tr><td><p>display this</p></td><td><p>当前视图配置段（接口视图为接口段）</p></td></tr>
+<tr><td><p>display vlan</p></td><td><p>VLAN 表与成员端口</p></td></tr>
+<tr><td><p>display mac-address</p></td><td><p>MAC 表（MAC/VLAN/端口/类型）</p></td></tr>
+<tr><td><p>display arp</p></td><td><p>ARP 表</p></td></tr>
+<tr><td><p>display ospf peer</p></td><td><p>OSPF 邻居状态</p></td></tr>
+<tr><td><p>display ip interface brief</p></td><td><p>接口 IP 与物理/协议状态摘要</p></td></tr>
+<tr><td><p>display ip routing-table</p></td><td><p>路由表（直连/静态/OSPF，含优先级与开销）</p></td></tr>
+<tr><td><p>display interface</p></td><td><p>等同接口 brief 摘要表</p></td></tr>
+<tr><td><p>display security-zone / security-policy</p></td><td><p>安全域接口划分 / 域间规则列表</p></td></tr>
+<tr><td><p>display wlan ap / service-template / client</p></td><td><p>AP 上线与射频表 / 模板列表 / 无线客户端关联与租约</p></td></tr>
+<tr><td><p>display dhcp</p></td><td><p>DHCP 服务器开关与地址池</p></td></tr>
+<tr><td><p>display device [manuinfo]</p></td><td><p>设备名、型号、序列号（AP 登记用）</p></td></tr>
+</tbody>
+</table>
+<h2 seq="auto">厂商语法差异与切换</h2>
+<table>
+<colgroup><col width="280"/><col width="270"/><col width="270"/></colgroup>
+<thead><tr><th background-color="light-gray"><p>功能</p></th><th background-color="light-gray"><p>华三 Comware</p></th><th background-color="light-gray"><p>华为 VRP</p></th></tr></thead>
+<tbody>
+<tr><td><p>Access 口划 VLAN</p></td><td><p>port access vlan &lt;id&gt;</p></td><td><p>port default vlan &lt;id&gt;</p></td></tr>
+<tr><td><p>Trunk 放行 VLAN</p></td><td><p>port trunk permit vlan &lt;ids&gt;</p></td><td><p>port trunk allow-pass vlan &lt;ids&gt;</p></td></tr>
+<tr><td><p>子接口封装</p></td><td><p>vlan-type dot1q vid &lt;id&gt;</p></td><td><p>dot1q termination vid &lt;id&gt;</p></td></tr>
+<tr><td><p>三层口切换</p></td><td><p>port link-mode route</p></td><td><p>undo portswitch</p></td></tr>
+</tbody>
+</table>
+<p>自由工作台固定使用华三 Comware 语法；闯关实验模式顶部可切换华为 VRP / 华三 Comware。敲入另一厂商的写法会报错并提示当前模式的正确命令。</p>
+<h1 seq="auto">终端类设备命令（PC / 无线终端 / Fit AP）</h1>
+<table>
+<colgroup><col width="280"/><col width="160"/><col width="380"/></colgroup>
+<thead><tr><th background-color="light-gray"><p>命令</p></th><th background-color="light-gray"><p>适用</p></th><th background-color="light-gray"><p>作用</p></th></tr></thead>
+<tbody>
+<tr><td><p>ipconfig</p></td><td><p>PC、无线终端</p></td><td><p>查看 IP/掩码/网关；无线终端另显示 SSID、关联状态、地址模式</p></td></tr>
+<tr><td><p>ipconfig &lt;ip&gt; &lt;mask|prefix&gt; [gateway]</p></td><td><p>PC、无线终端</p></td><td><p>静态配置地址；无线终端执行后退出 DHCP 模式</p></td></tr>
+<tr><td><p>ipconfig dhcp</p></td><td><p>无线终端</p></td><td><p>切换 DHCP 自动获取</p></td></tr>
+<tr><td><p>ssid &lt;name&gt;</p></td><td><p>无线终端</p></td><td><p>设置要关联的 SSID，自动关联射频范围内广播该 SSID 的 AP</p></td></tr>
+<tr><td><p>ping &lt;ip&gt; / tracert &lt;ip&gt;</p></td><td><p>PC、无线终端、AP</p></td><td><p>连通性测试 / 路径追踪</p></td></tr>
+<tr><td><p>arp -a</p></td><td><p>PC</p></td><td><p>查看 ARP 缓存</p></td></tr>
+<tr><td><p>display wlan ap / display device manuinfo / display ip interface brief</p></td><td><p>Fit AP</p></td><td><p>本机上线与射频状态 / 序列号 / 上行口状态</p></td></tr>
+<tr><td><p>help / ? / clear / cls</p></td><td><p>PC、无线终端</p></td><td><p>帮助 / 清屏</p></td></tr>
+</tbody>
+</table>
+<p>Fit AP 本地输入任何配置命令都会被拒绝并提示到 AC 配置；停止状态的设备拒绝所有命令并提示先启动。</p>
+<h1 seq="auto">模拟抓包与 pcap 导出</h1>
+<ol>
+<li>右键连线选开始抓包（无线终端右键选抓包无线关联），右侧 dock 自动切到抓包页签，顶部出现抓包接口标签。</li>
+<li>在终端执行 ping 或 ipconfig dhcp，报文表按 No / Time / Source / Destination / Protocol / Info 实时记录：首包 ARP 请求与应答、ICMP echo 请求与应答，或 DHCP Discover/Offer/Request/ACK 四包。</li>
+<li>点击报文行，下方展开 Frame、Ethernet II、IPv4 或 ARP、ICMP 或 UDP/DHCP 分层字段树。</li>
+<li>导出 pcap 按钮下载 netlab-capture.pcap，为标准 pcap 格式（Ethernet 链路类型），可用本机 Wireshark 直接打开；抓包接口标签点 × 停止，清空按钮重置序号与报文。</li>
+</ol>
+<p>边界：纯前端没有真实网卡，报文由引擎模拟生成并在面板与字段树中明确标注；tracert 只输出文本行，不进入抓包表。</p>
+<h1 seq="auto">保存、导出与工程文件</h1>
+<ul>
+<li>工程 JSON：工具栏保存按钮或 Ctrl+S 导出（含设备、配置、连线、注释）；打开按钮或 Ctrl+O 导入；新建按钮或 Ctrl+N 清空重来。</li>
+<li>自动留存：拓扑、闯关进度、侧栏形态存于浏览器 localStorage，刷新不丢；有未保存改动时关闭页面或桌面窗口会弹出保存提醒。</li>
+<li>终端 save：模拟设备写存储，并清除工程未保存标记。</li>
+<li>工作区截图：相机按钮导出 PNG；抓包导出 pcap 见上一节。</li>
+</ul>
+<h1 seq="auto">闯关实验与示例拓扑</h1>
+<table>
+<colgroup><col width="80"/><col width="320"/><col width="420"/></colgroup>
+<thead><tr><th background-color="light-gray"><p>关卡</p></th><th background-color="light-gray"><p>标题</p></th><th background-color="light-gray"><p>训练点</p></th></tr></thead>
+<tbody>
+<tr><td><p>1</p></td><td><p>初识命令行与直连互通</p></td><td><p>视图切换、接口 IP、shutdown/undo、PC 配址与 ping</p></td></tr>
+<tr><td><p>2</p></td><td><p>VLAN 隔离与跨交换机 Trunk</p></td><td><p>Access/Trunk、VLAN 放行列表、隔离验证</p></td></tr>
+<tr><td><p>3</p></td><td><p>三层交换机 VLANIF 跨网段互通</p></td><td><p>Vlanif 网关、终端网关指向</p></td></tr>
+<tr><td><p>4</p></td><td><p>静态路由与回程路由排错</p></td><td><p>静态路由配置、路由表阅读、回程缺失排错</p></td></tr>
+<tr><td><p>5</p></td><td><p>双链路浮动静态路由主备备份</p></td><td><p>preference 优先级、主备切换验证</p></td></tr>
+<tr><td><p>6</p></td><td><p>OSPF 单区域动态路由互联</p></td><td><p>进程与区域、反掩码宣告、邻居查看</p></td></tr>
+</tbody>
+</table>
+<p>自由工作台示例拓扑预设：空白画布、单臂路由模板、小型园区网骨架。闯关模式每关带任务步骤与自动检查，工具栏可重置本关、打开命令对照表。</p>
+<h1 seq="auto">已知边界与不支持项</h1>
+<ul>
+<li>协议面：STP、RIP、BGP、链路聚合等未建模，输入会报不认；display interface 仅 brief 摘要，无详细计数器。</li>
+<li>设备面：不支持 DIY 设备与 Serial/POS/E1/ATM 接口自动连线；注释暂不支持拖拽改大小。</li>
+<li>抓包面：模拟报文，非真实网卡抓包；tracert 不进抓包表。</li>
+<li>桌面版文本注释：浏览器版放置/双击文本注释时弹出浏览器原生输入框（window.prompt）；Electron 未实现该 API，便携版中文本注释只能落默认文字、双击编辑无效。改为画布内联输入已列入待办，尚未实施。</li>
+<li>便携版为较早构建，不含抓包、注释、框选多选等新功能；需要最新功能请用浏览器本地预览或重新打包。</li>
+<li>局域网分享：dev 服务可监听 0.0.0.0，但校园网普遍存在终端隔离，同校他人直连大概率超时；公网静态托管暂缓，后续倾向 Cloudflare Pages。</li>
+</ul>

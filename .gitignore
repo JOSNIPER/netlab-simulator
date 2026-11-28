@@ -1,0 +1,14 @@
+node_modules/
+dist/
+release/
+*.tsbuildinfo
+*.log
+.DS_Store
+Thumbs.db
+
+# 本地开发截图与临时产物
+preview-*.png
+preview-*.pcap
+
+# 私人书信，不入库
+给反重力的信.md

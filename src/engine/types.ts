@@ -1,0 +1,268 @@
+export type VendorMode = 'huawei' | 'h3c';
+
+export type DeviceType =
+  | 'router'
+  | 'l2-switch'
+  | 'l3-switch'
+  | 'pc'
+  | 'firewall'
+  | 'ac'
+  | 'ap'
+  | 'sta';
+
+export type LinkMode = 'route' | 'access' | 'trunk' | 'hybrid';
+
+export interface InterfaceConfig {
+  name: string;
+  kind: 'physical' | 'vlanif' | 'subif';
+  adminUp: boolean;
+  linkMode: LinkMode;
+  pvid: number;
+  allowedVlans: number[];
+  ip?: string;
+  mask?: string;
+  vlanTag?: number;
+  parentIf?: string;
+  description?: string;
+  natOutboundAcl?: number;
+}
+
+export interface StaticRoute {
+  destination: string;
+  mask: string;
+  nextHop: string;
+  preference: number;
+}
+
+export interface OspfNetwork {
+  network: string;
+  wildcard: string;
+  area: string;
+}
+
+export interface OspfConfig {
+  processId: number;
+  routerId?: string;
+  networks: OspfNetwork[];
+}
+
+export interface AclRule {
+  id: number;
+  action: 'permit' | 'deny';
+  source: string; // 'any' or IP
+  wildcard?: string;
+}
+
+export interface PcConfig {
+  ip: string;
+  mask: string;
+  gateway: string;
+}
+
+/** Firewall inter-zone policy rule (Comware V7 security-policy ip). */
+export interface SecurityRule {
+  name: string;
+  sourceZone?: string;
+  destinationZone?: string;
+  sourceIp?: string; // 'any' or network/IP
+  sourceMask?: string;
+  destinationIp?: string;
+  destinationMask?: string;
+  action: 'pass' | 'deny';
+}
+
+export interface WlanServiceTemplate {
+  id: number;
+  ssid?: string;
+  enabled: boolean;
+}
+
+export interface WlanApRadio {
+  enabled: boolean;
+  serviceTemplate?: number;
+}
+
+export interface WlanApEntry {
+  name: string;
+  model?: string;
+  serialId?: string;
+  radios: Record<number, WlanApRadio>;
+}
+
+export interface WlanConfig {
+  autoAp: boolean;
+  serviceTemplates: Record<number, WlanServiceTemplate>;
+  aps: Record<string, WlanApEntry>;
+}
+
+export interface DhcpPool {
+  name: string;
+  network?: string;
+  mask?: string;
+  gateway?: string;
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  type: DeviceType;
+  /** Palette model, e.g. MSR36-20 / S5130 / Server. Undefined = default model of the type. */
+  model?: string;
+  x: number;
+  y: number;
+  /** HCL-style power state. undefined = running (backward compat with labs). false = stopped. */
+  running?: boolean;
+  interfaces: Record<string, InterfaceConfig>;
+  vlans: Record<number, { id: number; name?: string }>;
+  staticRoutes: StaticRoute[];
+  ospf: OspfConfig | null;
+  acls: Record<number, AclRule[]>;
+  pcConfig?: PcConfig;
+  /** Firewall: zone name -> member interface names. */
+  zones?: Record<string, string[]>;
+  securityPolicy?: SecurityRule[];
+  /** AC: WLAN service templates / AP registry / auto-ap. */
+  wlan?: WlanConfig;
+  /** AP factory serial (matches AC `wlan ap ... serial-id`). */
+  serialId?: string;
+  /** STA: SSID to associate with. */
+  staSsid?: string;
+  /** STA: obtain address via DHCP instead of static ipconfig. */
+  dhcpClient?: boolean;
+  dhcpEnabled?: boolean;
+  dhcpPools?: Record<string, DhcpPool>;
+}
+
+export interface Link {
+  id: string;
+  fromDeviceId: string;
+  fromIf: string;
+  toDeviceId: string;
+  toIf: string;
+}
+
+/** Canvas annotation (HCL habit: add text / rectangle / ellipse on the workbench). */
+export interface Annotation {
+  id: string;
+  kind: 'text' | 'rect' | 'ellipse';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  text?: string;
+}
+
+export interface Topology {
+  devices: Record<string, Device>;
+  links: Link[];
+  annotations?: Annotation[];
+}
+
+export interface RouteEntry {
+  destination: string;
+  mask: string;
+  prefixLen: number;
+  protocol: 'Direct' | 'Static' | 'OSPF';
+  preference: number;
+  cost: number;
+  nextHop: string;
+  outIf: string;
+  active: boolean;
+}
+
+export interface OspfNeighbor {
+  routerId: string;
+  neighborIp: string;
+  localIf: string;
+  area: string;
+  state: 'Full' | 'Init' | '2-Way' | 'Down';
+  reason?: string;
+}
+
+export interface MacEntry {
+  mac: string;
+  vlanId: number;
+  port: string;
+  type: 'Dynamic';
+}
+
+export interface ArpEntry {
+  ip: string;
+  mac: string;
+  interfaceName: string;
+  vlanId?: number;
+}
+
+export interface ComputedNetworkState {
+  interfaceUp: Record<string, Record<string, boolean>>;
+  routingTables: Record<string, RouteEntry[]>;
+  ospfNeighbors: Record<string, OspfNeighbor[]>;
+  ospfRouterIds: Record<string, string>;
+  macTables: Record<string, MacEntry[]>;
+  arpTables: Record<string, ArpEntry[]>;
+  /** AP CAPWAP online state against its managing AC. */
+  apOnline: Record<string, { online: boolean; acId?: string; reason?: string }>;
+  /** AP radio state (radio 1): up + broadcast SSID. */
+  radioUp: Record<string, Record<number, { up: boolean; ssid?: string }>>;
+  /** STA -> AP wireless association. */
+  wireless: Record<string, { apId: string; ssid: string }>;
+  /** DHCP leases handed to STA clients. */
+  dhcpLeases: Record<string, { ip: string; mask: string; gateway?: string }>;
+}
+
+export interface HopTrace {
+  step: number;
+  deviceId: string;
+  deviceName: string;
+  inIf?: string;
+  outIf?: string;
+  linkId?: string;
+  vlanId?: number;
+  action: 'originate' | 'l2-forward' | 'l3-route' | 'nat' | 'deliver' | 'drop';
+  detail: string;
+  direction: 'forward' | 'reply';
+}
+
+export interface PingResult {
+  success: boolean;
+  sourceDeviceId: string;
+  sourceIp: string;
+  targetIp: string;
+  rttMs: number;
+  hops: HopTrace[];
+  summaryReason: string;
+  beginnerTip: string;
+  cliLines: string[];
+}
+
+export type CliView =
+  | 'user'
+  | 'system'
+  | 'interface'
+  | 'ospf'
+  | 'ospf-area'
+  | 'vlan'
+  | 'acl'
+  | 'security-zone'
+  | 'security-policy'
+  | 'policy-rule'
+  | 'wlan-st'
+  | 'wlan-ap'
+  | 'wlan-radio'
+  | 'dhcp-pool';
+
+export interface CliSessionState {
+  view: CliView;
+  currentIf?: string;
+  currentOspfId?: number;
+  currentAreaId?: string;
+  currentVlanId?: number;
+  currentAclId?: number;
+  currentZone?: string;
+  currentRule?: string;
+  currentSt?: number;
+  currentAp?: string;
+  currentRadio?: number;
+  currentPool?: string;
+  history: string[];
+}
