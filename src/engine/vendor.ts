@@ -33,6 +33,9 @@ export function formatIfFull(canonical: string, vendor: VendorMode): string {
   if (canonical.startsWith('Vlanif')) {
     return 'Vlan-interface' + canonical.slice('Vlanif'.length);
   }
+  if (canonical.startsWith('BAGG')) {
+    return 'Bridge-Aggregation' + canonical.slice('BAGG'.length);
+  }
   if (canonical.startsWith('Eth')) {
     return 'Ethernet0/' + canonical.slice('Eth'.length);
   }
@@ -292,8 +295,20 @@ export function createDevice(
 export function resolveInterfaceName(
   device: Device,
   rawToken: string
-): { canonical: string; isNewSubifOrVlanif?: 'vlanif' | 'subif'; vlanId?: number; parentIf?: string } | null {
+): { canonical: string; isNewSubifOrVlanif?: 'vlanif' | 'subif' | 'agg'; vlanId?: number; parentIf?: string } | null {
   const token = rawToken.trim().toLowerCase().replace(/\s+/g, '');
+
+  // H3C Bridge-Aggregation logical interface (bagg1 / bridge-aggregation1)
+  const aggMatch = token.match(/^(?:bridge-aggregation|bagg|bagg)(\d+)$/);
+  if (aggMatch) {
+    const n = Number(aggMatch[1]);
+    if (n < 1 || n > 1024) return null;
+    const canonical = `BAGG${n}`;
+    return {
+      canonical,
+      isNewSubifOrVlanif: device.interfaces[canonical] ? undefined : 'agg',
+    };
+  }
 
   // Wireless radio interface on STA (Wlan0)
   const wlanMatch = token.match(/^(?:wlan-radio|wlan|w)(\d+)$/);
@@ -326,6 +341,13 @@ export function resolveInterfaceName(
     let canonicalBase: string | null = null;
     if (/^\d+\/\d+\/\d+$/.test(basePart)) {
       canonicalBase = `GE${basePart}`;
+      // HCL 真机槽位从 1 起（g1/0/1）；NetLab 统一 GE0/0/x。
+      // 找不到时把槽位/子卡归零再试，兼容 g1/0/1、g2/0/3 等写法。
+      if (!device.interfaces[canonicalBase]) {
+        const seg = basePart.split('/');
+        const remapped = `GE0/0/${seg[2]}`;
+        if (device.interfaces[remapped]) canonicalBase = remapped;
+      }
     } else if (/^0\/(\d+)$/.test(basePart)) {
       // H3C shorthand like GE0/0 -> GE0/0/0, GE0/1 -> GE0/0/1
       const portNum = basePart.split('/')[1];

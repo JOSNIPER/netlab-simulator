@@ -194,7 +194,7 @@ export const TerminalWindow: React.FC<Props> = ({
   theme = 'dark',
 }) => {
   const pal = TERM_PALETTES[theme];
-  const { input, setInput, inlineHelp, handleKeyDown } = useCliInput(device, session, vendor, onExecute);
+  const { input, setInput, inlineHelp, setInlineHelp, handleKeyDown } = useCliInput(device, session, vendor, onExecute);
   const [autoCfg, setAutoCfg] = useState(device.type !== 'pc' && device.type !== 'sta');
   useEffect(() => {
     setAutoCfg(device.type !== 'pc' && device.type !== 'sta');
@@ -319,7 +319,15 @@ export const TerminalWindow: React.FC<Props> = ({
             <input
               ref={inputRef}
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v.endsWith('?')) {
+                  setInlineHelp(getCliHelpLines(device, session, vendor));
+                  setInput(v.slice(0, -1));
+                } else {
+                  setInput(v);
+                }
+              }}
               onKeyDown={onKeyDown}
               className="w-full select-text bg-transparent outline-none border-none font-mono p-0 caret-transparent"
               style={{ color: pal.text, fontSize }}

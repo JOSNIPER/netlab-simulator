@@ -1,0 +1,1402 @@
+{
+ "H3C配置管理实验": [
+  {
+   "cmd": "save",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ftp server enable",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "local-user wangdaye class manage",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "password simple 123456",
+   "view": "luser",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "authorization-attribute user-role level-15",
+   "view": "luser",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "service-type ftp",
+   "view": "luser",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "reset saved-configuration",
+   "view": "user",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "reboot",
+   "view": "user",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "display current-configuration",
+   "view": "user",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "startup saved-configuration startup.cfg",
+   "view": "user",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "display cu",
+   "view": "user",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "display current-configuration",
+   "view": "user",
+   "error": null,
+   "accepted": true
+  }
+ ],
+ "Telnet配置实验": [
+  {
+   "cmd": "telnet server enable",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "local-user wangdaye class manage",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "password simple 123456",
+   "view": "luser",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "service-type telnet",
+   "view": "luser",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "authorization-attribute user-role level-15",
+   "view": "luser",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "user-interface vty 0 4",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "authentication-mode scheme",
+   "view": "vty",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "user-role level-15",
+   "view": "vty",
+   "error": null,
+   "accepted": true
+  }
+ ],
+ "Vlan和Trunk实验": [
+  {
+   "cmd": "vlan 10",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "vlan 20",
+   "view": "vlan",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "vlan 10",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "vlan 20",
+   "view": "vlan",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "vlan 10",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port g1/0/1",
+   "view": "vlan",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "vlan 20",
+   "view": "vlan",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port g1/0/2",
+   "view": "vlan",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "vlan 10",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port g1/0/1",
+   "view": "vlan",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "vlan 20",
+   "view": "vlan",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port g1/0/2",
+   "view": "vlan",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g1/0/3",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port link-type trunk",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port trunk permit vlan 10 20",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g1/0/3",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port link-type trunk",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port trunk permit vlan 10 20",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ping 192.168.1.2",
+   "view": "user",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ping 192.168.1.3",
+   "view": "user",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ping 192.168.1.4",
+   "view": "user",
+   "error": null,
+   "accepted": true
+  }
+ ],
+ "STP实验": [
+  {
+   "cmd": "display stp",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "display stp brief",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "stp priority 4096",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "display stp",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g1/0/2",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "stp cost 1000",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "display stp brief",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g1/0/3",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "stp edged-port",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g1/0/4",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "stp edged-port",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  }
+ ],
+ "交换机端口安全实验": [
+  {
+   "cmd": "dot1x",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g1/0/1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "dot1x",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g1/0/2",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "dot1x",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g1/0/3",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "dot1x",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "local-user wangdaye class network",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "password simple 123456",
+   "view": "luser",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "service-type lan-access",
+   "view": "luser",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port-isolate group 1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g1/0/1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port-isolate enable group 1",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g1/0/2",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port-isolate enable group 1",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g1/0/3",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port-isolate enable group 1",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  }
+ ],
+ "链路聚合实验": [
+  {
+   "cmd": "interface Bridge-Aggregation 1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g1/0/1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port link-aggregation group 1",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g1/0/2",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port link-aggregation group 1",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "display link-aggregation verbose",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface Bridge-Aggregation 1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port link-type trunk",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port trunk permit vlan all",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g1/0/1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "shutdown",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ping 192.168.1.2",
+   "view": "user",
+   "error": null,
+   "accepted": true
+  }
+ ],
+ "DHCP实验": [
+  {
+   "cmd": "dhcp enable",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "dhcp server ip-pool 1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 192.168.1.0 mask 255.255.255.0",
+   "view": "dhcp-pool",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "gateway-list 192.168.1.254",
+   "view": "dhcp-pool",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "dns-list 202.103.24.68 202.103.0.117",
+   "view": "dhcp-pool",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "dhcp server forbidden-ip 192.168.1.10 192.168.1.20",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  }
+ ],
+ "DHCP中继实验": [
+  {
+   "cmd": "dhcp enable",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "dhcp server ip-pool 1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 192.168.2.0 mask 255.255.255.0",
+   "view": "dhcp-pool",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "gateway-list 192.168.2.254",
+   "view": "dhcp-pool",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "dns-list 202.103.24.68 202.103.0.117",
+   "view": "dhcp-pool",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "dhcp enable",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g0/1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "dhcp select relay",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "dhcp relay server-address 192.168.1.1",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ip route-static 0.0.0.0 0 192.168.1.2",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ping 192.168.1.1",
+   "view": "user",
+   "error": null,
+   "accepted": true
+  }
+ ],
+ "单臂路由实验": [
+  {
+   "cmd": "vlan 10",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port g1/0/1",
+   "view": "vlan",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "vlan 20",
+   "view": "vlan",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port g1/0/2",
+   "view": "vlan",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g1/0/3",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port link-type trunk",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port trunk permit vlan 10 20",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g0/0.1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "vlan-type dot1q vid 10",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ip address 192.168.1.254 24",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g0/0.2",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "vlan-type dot1q vid 20",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ip address 192.168.2.254 24",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "display ip routing-table",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ping 192.168.2.1",
+   "view": "user",
+   "error": null,
+   "accepted": true
+  }
+ ],
+ "三层交换实验": [
+  {
+   "cmd": "vlan 10",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port g1/0/1",
+   "view": "vlan",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "vlan 20",
+   "view": "vlan",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "port g1/0/2",
+   "view": "vlan",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface Vlan-interface 10",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ip address 192.168.1.254 24",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface Vlan-interface 20",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ip address 192.168.2.254 24",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "display ip routing-table",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ping 192.168.2.1",
+   "view": "user",
+   "error": null,
+   "accepted": true
+  }
+ ],
+ "静态路由实验": [
+  {
+   "cmd": "ip route-static 192.168.2.0 24 10.2.2.2",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ip route-static 192.168.2.0 24 10.3.3.3",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ip route-static 192.168.1.0 24 10.4.4.4",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ip route-static 192.168.1.0 24 10.1.1.1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ip route-static 192.168.3.0 24 10.1.1.4",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ip route-static 192.168.3.0 24 10.5.5.5",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ip route-static 192.168.3.0 24 10.6.6.5",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ip route-static 192.168.3.0 24 10.4.4.4",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ip route-static 0.0.0.0 0 10.5.5.4",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ip route-static 0.0.0.0 0 10.6.6.4",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ip route-static 192.168.2.0 24 10.4.4.3",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  }
+ ],
+ "RIP实验": [
+  {
+   "cmd": "rip 1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "version 2",
+   "view": "rip",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "undo summary",
+   "view": "rip",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 172.16.0.0",
+   "view": "rip",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 192.168.1.0",
+   "view": "rip",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "rip 1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "version 2",
+   "view": "rip",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "undo summary",
+   "view": "rip",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 192.168.1.0",
+   "view": "rip",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 192.168.2.0",
+   "view": "rip",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "rip 1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "version 2",
+   "view": "rip",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "undo summary",
+   "view": "rip",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 172.16.0.0",
+   "view": "rip",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 192.168.2.0",
+   "view": "rip",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "rip summary-address 172.16.0.0 23",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "rip summary-address 172.16.2.0 23",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "display ip routing-table",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "silent-interface g0/1",
+   "view": "rip",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "silent-interface g0/2",
+   "view": "rip",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "silent-interface g0/1",
+   "view": "rip",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "silent-interface g0/2",
+   "view": "rip",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "rip authentication-mode simple plain runtime",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "rip authentication-mode simple plain runtime",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  }
+ ],
+ "OSPF实验": [
+  {
+   "cmd": "ospf 1 router-id 1.1.1.1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "area 0",
+   "view": "ospf",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 1.1.1.1 0.0.0.0",
+   "view": "ospf-area",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 100.1.1.0 0.0.0.255",
+   "view": "ospf-area",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "area 1",
+   "view": "ospf-area",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 100.3.3.0 0.0.0.255",
+   "view": "ospf-area",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ospf 1 router-id 2.2.2.2",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "area 0",
+   "view": "ospf",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 2.2.2.2 0.0.0.0",
+   "view": "ospf-area",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 100.1.1.0 0.0.0.255",
+   "view": "ospf-area",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 100.2.2.0 0.0.0.255",
+   "view": "ospf-area",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ospf 1 router-id 3.3.3.3",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "area 0",
+   "view": "ospf",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 3.3.3.3 0.0.0.0",
+   "view": "ospf-area",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 100.2.2.0 0.0.0.255",
+   "view": "ospf-area",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "area 2",
+   "view": "ospf-area",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 100.4.4.0 0.0.0.255",
+   "view": "ospf-area",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ospf 1 router-id 4.4.4.4",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "area 1",
+   "view": "ospf",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 4.4.4.4 0.0.0.0",
+   "view": "ospf-area",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 100.3.3.0 0.0.0.255",
+   "view": "ospf-area",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ospf 1 router-id 5.5.5.5",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "area 2",
+   "view": "ospf",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 5.5.5.5 0.0.0.0",
+   "view": "ospf-area",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 100.4.4.0 0.0.0.255",
+   "view": "ospf-area",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "display ospf peer",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "display ip routing-table",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  }
+ ],
+ "ACL实验": [
+  {
+   "cmd": "acl basic 2000",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "rule deny source 192.168.1.0 0.0.0.255",
+   "view": "acl",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g0/2",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "packet-filter 2000 outbound",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "acl advanced 3000",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "rule deny tcp source 192.168.1.1 0 destination 192.168.3.1 0 destination-port range 20 21",
+   "view": "acl",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "rule deny tcp source 192.168.1.2 0 destination 192.168.3.1 0 destination-port eq 23",
+   "view": "acl",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g0/1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "packet-filter 3000 inbound",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "acl advanced 3000",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "rule deny ip source 192.168.2.0 0.0.0.255 destination 192.168.3.1 0",
+   "view": "acl",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g0/2",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "packet-filter 3000 inbound",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ping 192.168.2.3",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "telnet 192.168.3.1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ftp 192.168.3.1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ftp 192.168.3.1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "telnet 192.168.3.1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ping 192.168.3.1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  }
+ ],
+ "NAT实验": [
+  {
+   "cmd": "acl basic 2000",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "rule permit source 192.168.1.0 0.0.0.255",
+   "view": "acl",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "rule permit source 192.168.2.0 0.0.0.255",
+   "view": "acl",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "nat address-group 1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "address 100.1.1.1 100.1.1.1",
+   "view": "nat-group",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g0/1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "nat outbound 2000 address-group 1",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ping 100.2.2.3",
+   "view": "user",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "acl basic 2000",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "rule permit source 192.168.1.0 0.0.0.255",
+   "view": "acl",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface g0/0",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "nat outbound 2000",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ping 100.1.1.1",
+   "view": "user",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "nat server protocol tcp global current-interface 20 21 inside 192.168.1.10 20 21",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ftp 100.1.1.1",
+   "view": "user",
+   "error": null,
+   "accepted": true
+  }
+ ],
+ "VLAN路由实验": [
+  {
+   "cmd": "interface Vlan-interface 10",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ip address 100.1.1.1 24",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "interface Vlan-interface 20",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ip address 100.2.2.1 24",
+   "view": "interface",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "ospf router-id 1.1.1.1",
+   "view": "system",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "area 0",
+   "view": "ospf",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 100.1.1.0 0.0.0.255",
+   "view": "ospf-area",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 100.2.2.0 0.0.0.255",
+   "view": "ospf-area",
+   "error": null,
+   "accepted": true
+  },
+  {
+   "cmd": "network 1.1.1.1 0.0.0.0",
+   "view": "ospf-area",
+   "error": null,
+   "accepted": true
+  }
+ ]
+}

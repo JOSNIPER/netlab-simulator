@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest';
+﻿import { describe, expect, it } from 'vitest';
 import { computeNetworkState, simulatePing } from './network';
 import { createInitialSession, executeCliCommand } from './cli';
 import { createDevice } from './vendor';
 import { Topology, VendorMode } from './types';
-import { LABS, SANDBOX_PRESETS } from '../data/labs';
+import { BASIC_LABS, DENGFM_LABS, LABS, LAB_PACKS, SANDBOX_PRESETS } from '../data/labs';
 import { buildPingPackets, buildDhcpPackets, writePcap } from './capture';
 
 function runCommands(
@@ -83,6 +83,20 @@ describe('NetLab simulation & CLI engine', () => {
 
     const state = computeNetworkState(topo);
     expect(lab2.checks.every((c) => c.verify(topo, state))).toBe(true);
+  });
+
+  it('creates a second VLAN while staying in VLAN view (H3C style)', () => {
+    let topo = LABS[1].createTopology();
+    let session = createInitialSession();
+    for (const cmd of ['sys', 'vlan 10', 'vlan 20']) {
+      const res = executeCliCommand(cmd, topo, 'sw1', session, 'h3c');
+      topo = res.topology;
+      session = res.session;
+    }
+    expect(session.view).toBe('vlan');
+    expect(session.currentVlanId).toBe(20);
+    expect(topo.devices['sw1'].vlans[10]).toBeTruthy();
+    expect(topo.devices['sw1'].vlans[20]).toBeTruthy();
   });
 
   it('completes Lab 3 (L3 Switch Vlanif inter-VLAN routing)', () => {
@@ -355,5 +369,270 @@ describe('NetLab simulation & CLI engine', () => {
     expect(buf.length).toBe(24 + pk.reduce((n, p) => n + 16 + p.bytes.length, 0));
     const dhcp = buildDhcpPackets('sta1', 'STA1', 'AP1', { ip: '10.0.0.10', mask: '255.255.255.0', gateway: '10.0.0.1' }, '10.0.0.1', 'wlan-sta1', 0);
     expect(dhcp.map((p) => p.info.split(' ')[1])).toEqual(['Discover', 'Offer', 'Request', 'ACK']);
+  });
+
+  it('completes all 7 Deng Fangming H3CNE course labs in DENGFM_LABS pack', () => {
+    expect(LAB_PACKS).toHaveLength(2);
+    expect(BASIC_LABS).toHaveLength(6);
+    expect(DENGFM_LABS).toHaveLength(7);
+
+    // dfm-1: VLAN + Trunk
+    let topo1 = DENGFM_LABS[0].createTopology();
+    const swCmds = [
+      'sys', 'vlan 10', 'quit', 'vlan 20', 'quit',
+      'int g0/1', 'port link-type access', 'port access vlan 10',
+      'int g0/2', 'port link-type access', 'port access vlan 20',
+      'int g0/6', 'port link-type trunk', 'port trunk permit vlan 10 20',
+    ];
+    topo1 = runCommands(topo1, 'sw1', swCmds, 'h3c');
+    topo1 = runCommands(topo1, 'sw2', swCmds, 'h3c');
+    expect(DENGFM_LABS[0].checks.every((c) => c.verify(topo1, computeNetworkState(topo1)))).toBe(true);
+
+    // dfm-2: Multi-hop static routing
+    let topo2 = DENGFM_LABS[1].createTopology();
+    topo2 = runCommands(topo2, 'r1', ['sys', 'ip route-static 192.168.3.0 24 10.1.1.2'], 'h3c');
+    topo2 = runCommands(topo2, 'r2', ['sys', 'ip route-static 192.168.1.0 24 10.1.1.1', 'ip route-static 192.168.3.0 24 10.4.4.2'], 'h3c');
+    topo2 = runCommands(topo2, 'r3', ['sys', 'ip route-static 192.168.1.0 24 10.4.4.1'], 'h3c');
+    expect(DENGFM_LABS[1].checks.every((c) => c.verify(topo2, computeNetworkState(topo2)))).toBe(true);
+
+    // dfm-3 (lab-7): Router-on-a-stick
+    let topo7 = DENGFM_LABS[2].createTopology();
+    topo7 = runCommands(
+      topo7,
+      'sw1',
+      [
+        'sys',
+        'vlan 10',
+        'quit',
+        'vlan 20',
+        'quit',
+        'int g0/1',
+        'port link-type access',
+        'port access vlan 10',
+        'int g0/2',
+        'port link-type access',
+        'port access vlan 20',
+        'int g0/6',
+        'port link-type trunk',
+        'port trunk permit vlan 10 20',
+      ],
+      'h3c'
+    );
+    topo7 = runCommands(
+      topo7,
+      'r1',
+      [
+        'sys',
+        'int g0/0.10',
+        'vlan-type dot1q vid 10',
+        'ip add 192.168.10.1 24',
+        'int g0/0.20',
+        'vlan-type dot1q vid 20',
+        'ip add 192.168.20.1 24',
+      ],
+      'h3c'
+    );
+    const state7 = computeNetworkState(topo7);
+    expect(DENGFM_LABS[2].checks.every((c) => c.verify(topo7, state7))).toBe(true);
+
+    // dfm-4 (lab-8): Multi-area OSPF
+    let topo8 = DENGFM_LABS[3].createTopology();
+    topo8 = runCommands(
+      topo8,
+      'r3',
+      [
+        'sys',
+        'ospf 1 router-id 3.3.3.3',
+        'area 0',
+        'network 100.2.2.0 0.0.0.255',
+        'network 192.168.3.0 0.0.0.255',
+      ],
+      'h3c'
+    );
+    const state8 = computeNetworkState(topo8);
+    expect(DENGFM_LABS[3].checks.every((c) => c.verify(topo8, state8))).toBe(true);
+
+    // dfm-5 (lab-9): ACL + Easy IP NAT
+    let topo9 = DENGFM_LABS[4].createTopology();
+    expect(simulatePing(topo9, computeNetworkState(topo9), 'pc1', '202.100.1.2').success).toBe(false);
+    topo9 = runCommands(
+      topo9,
+      'r1',
+      [
+        'sys',
+        'acl basic 2000',
+        'rule permit source 192.168.1.0 0.0.0.255',
+        'quit',
+        'int g0/1',
+        'nat outbound 2000',
+      ],
+      'h3c'
+    );
+    const state9 = computeNetworkState(topo9);
+    expect(DENGFM_LABS[4].checks.every((c) => c.verify(topo9, state9))).toBe(true);
+
+    // dfm-6 (lab-10): DHCP + WLAN
+    let topo10 = DENGFM_LABS[5].createTopology();
+    topo10 = runCommands(
+      topo10,
+      'ac1',
+      [
+        'sys',
+        'dhcp enable',
+        'dhcp server ip-pool p1',
+        'network 192.168.10.0 mask 24',
+        'gateway-list 192.168.10.1',
+        'quit',
+        'wlan service-template 1',
+        'ssid H3CNE-WLAN',
+        'service-template enable',
+        'quit',
+        'wlan ap ap1 model WA4320',
+        'serial-id 210235A1B2C30001',
+        'radio 1',
+        'radio enable',
+        'service-template 1',
+      ],
+      'h3c'
+    );
+    topo10 = runCommands(topo10, 'sta1', ['ssid H3CNE-WLAN', 'ipconfig dhcp'], 'h3c');
+    const state10 = computeNetworkState(topo10);
+    expect(DENGFM_LABS[5].checks.every((c) => c.verify(topo10, state10))).toBe(true);
+
+    // dfm-7: Firewall inter-zone security policy
+    let topoFw = DENGFM_LABS[6].createTopology();
+    topoFw = runCommands(
+      topoFw,
+      'fw1',
+      [
+        'sys',
+        'security-zone name Trust',
+        'import interface GE0/0/0',
+        'quit',
+        'security-zone name Untrust',
+        'import interface GE0/0/1',
+        'quit',
+        'security-policy ip',
+        'rule name allow_out',
+        'source-zone Trust',
+        'destination-zone Untrust',
+        'action pass',
+      ],
+      'h3c'
+    );
+    const stateFw = computeNetworkState(topoFw);
+    expect(DENGFM_LABS[6].checks.every((c) => c.verify(topoFw, stateFw))).toBe(true);
+  });
+});
+
+describe('H3C command batches (dengfm alignment)', () => {
+  function chainTopo(): Topology {
+    const devices: Topology['devices'] = {
+      pc1: createDevice('pc1', 'pc', 'PC1', 0, 0),
+      r1: createDevice('r1', 'router', 'R1', 100, 0, 'MSR36-20'),
+      r2: createDevice('r2', 'router', 'R2', 200, 0, 'MSR36-20'),
+      pc2: createDevice('pc2', 'pc', 'PC2', 300, 0),
+    };
+    const links: Topology['links'] = [
+      { id: 'l1', fromDeviceId: 'pc1', fromIf: 'Eth0', toDeviceId: 'r1', toIf: 'GE0/0/1' },
+      { id: 'l2', fromDeviceId: 'r1', fromIf: 'GE0/0/0', toDeviceId: 'r2', toIf: 'GE0/0/0' },
+      { id: 'l3', fromDeviceId: 'r2', fromIf: 'GE0/0/1', toDeviceId: 'pc2', toIf: 'Eth0' },
+    ];
+    let topo: Topology = { devices, links };
+    topo = runCommands(topo, 'pc1', ['ipconfig 192.168.1.1 255.255.255.0 192.168.1.254'], 'h3c');
+    topo = runCommands(topo, 'pc2', ['ipconfig 192.168.2.1 255.255.255.0 192.168.2.254'], 'h3c');
+    topo = runCommands(topo, 'r1', ['sys', 'int g0/0/1', 'ip address 192.168.1.254 24', 'int g0/0/0', 'ip address 10.0.12.1 24'], 'h3c');
+    topo = runCommands(topo, 'r2', ['sys', 'int g0/0/1', 'ip address 192.168.2.254 24', 'int g0/0/0', 'ip address 10.0.12.2 24'], 'h3c');
+    return topo;
+  }
+
+  it('RIP v2 propagates routes between routers', () => {
+    let topo = chainTopo();
+    topo = runCommands(topo, 'r1', ['sys', 'rip 1', 'version 2', 'undo summary', 'network 10.0.0.0', 'network 192.168.1.0'], 'h3c');
+    topo = runCommands(topo, 'r2', ['sys', 'rip 1', 'version 2', 'undo summary', 'network 10.0.0.0', 'network 192.168.2.0'], 'h3c');
+    const state = computeNetworkState(topo);
+    const r1rip = state.routingTables['r1'].find((r) => r.protocol === 'RIP' && r.destination === '192.168.2.0');
+    expect(r1rip).toBeTruthy();
+    expect(r1rip!.nextHop).toBe('10.0.12.2');
+    const ping = simulatePing(topo, state, 'pc1', '192.168.2.1');
+    expect(ping.success).toBe(true);
+  });
+
+  it('packet-filter outbound denies matching traffic and permits others', () => {
+    let topo = chainTopo();
+    topo = runCommands(topo, 'r1', ['sys', 'ip route-static 192.168.2.0 24 10.0.12.2'], 'h3c');
+    topo = runCommands(topo, 'r2', ['sys', 'ip route-static 192.168.1.0 24 10.0.12.1'], 'h3c');
+    let state = computeNetworkState(topo);
+    expect(simulatePing(topo, state, 'pc1', '192.168.2.1').success).toBe(true);
+
+    topo = runCommands(topo, 'r1', ['sys', 'acl basic 2000', 'rule deny source 192.168.1.0 0.0.0.255', 'quit', 'int g0/0/0', 'packet-filter 2000 outbound'], 'h3c');
+    state = computeNetworkState(topo);
+    const blocked = simulatePing(topo, state, 'pc1', '192.168.2.1');
+    expect(blocked.success).toBe(false);
+    expect(blocked.summaryReason).toContain('ACL 2000');
+  });
+
+  it('advanced ACL tcp rule blocks telnet but not icmp ping', () => {
+    let topo = chainTopo();
+    topo = runCommands(topo, 'r1', ['sys', 'ip route-static 192.168.2.0 24 10.0.12.2'], 'h3c');
+    topo = runCommands(topo, 'r2', ['sys', 'ip route-static 192.168.1.0 24 10.0.12.1', 'telnet server enable', 'local-user admin class manage', 'password simple 123456', 'service-type telnet', 'authorization-attribute user-role level-15', 'quit', 'user-interface vty 0 4', 'authentication-mode scheme'], 'h3c');
+    let state = computeNetworkState(topo);
+    // telnet 先通
+    const ok = executeCliCommand('telnet 192.168.2.254', topo, 'pc1', createInitialSession(), 'h3c');
+    expect(ok.lines.join('\n')).toContain('Connected');
+
+    // 高级 ACL：只挡 tcp 23，不影响 ping
+    topo = runCommands(topo, 'r1', ['sys', 'acl advanced 3000', 'rule deny tcp source 192.168.1.1 0 destination 192.168.2.254 0 destination-port eq 23', 'quit', 'int g0/0/0', 'packet-filter 3000 outbound'], 'h3c');
+    state = computeNetworkState(topo);
+    expect(simulatePing(topo, state, 'pc1', '192.168.2.254').success).toBe(true);
+    const blocked = executeCliCommand('telnet 192.168.2.254', topo, 'pc1', createInitialSession(), 'h3c');
+    expect(blocked.lines.join('\n')).toContain('Connection failed');
+  });
+
+  it('HCL slot-style interface names (g1/0/x) resolve to GE0/0/x', () => {
+    let topo: Topology = {
+      devices: { sw1: createDevice('sw1', 'l2-switch', 'SW1', 0, 0, 'S5820') },
+      links: [],
+    };
+    topo = runCommands(topo, 'sw1', ['sys', 'vlan 10', 'port g1/0/1', 'vlan 20', 'port g1/0/2', 'quit', 'interface g1/0/3', 'port link-type trunk', 'port trunk permit vlan 10 20'], 'h3c');
+    const sw = topo.devices['sw1'];
+    expect(sw.interfaces['GE0/0/1'].pvid).toBe(10);
+    expect(sw.interfaces['GE0/0/2'].pvid).toBe(20);
+    expect(sw.interfaces['GE0/0/3'].linkMode).toBe('trunk');
+    expect(sw.interfaces['GE0/0/3'].allowedVlans).toEqual(expect.arrayContaining([10, 20]));
+  });
+
+  it('nat address-group pool NAT stores config and nat server mapping', () => {
+    let topo: Topology = {
+      devices: { r1: createDevice('r1', 'router', 'R1', 0, 0, 'MSR36-20') },
+      links: [],
+    };
+    topo = runCommands(topo, 'r1', [
+      'sys', 'acl basic 2000', 'rule permit source 192.168.1.0 0.0.0.255', 'quit',
+      'nat address-group 1', 'address 100.1.1.1 100.1.1.1', 'quit',
+      'int g0/0/1', 'nat outbound 2000 address-group 1',
+      'nat server protocol tcp global current-interface 20 21 inside 192.168.1.10 20 21',
+    ], 'h3c');
+    const r1 = topo.devices['r1'];
+    expect(r1.natAddressGroups?.[1]).toEqual({ id: 1, start: '100.1.1.1', end: '100.1.1.1' });
+    expect(r1.interfaces['GE0/0/1'].natOutboundGroup).toBe(1);
+    expect(r1.interfaces['GE0/0/1'].natServers?.[0]).toMatchObject({ protocol: 'tcp', globalPort: 20, globalPortEnd: 21, insideIp: '192.168.1.10', insidePort: 20, insidePortEnd: 21 });
+  });
+
+  it('address-group NAT translates source to pool address on forward path', () => {
+    let topo = chainTopo();
+    topo = runCommands(topo, 'r1', ['sys', 'ip route-static 192.168.2.0 24 10.0.12.2'], 'h3c');
+    topo = runCommands(topo, 'r2', ['sys', 'ip route-static 192.168.1.0 24 10.0.12.1'], 'h3c');
+    topo = runCommands(topo, 'r1', [
+      'sys', 'acl basic 2000', 'rule permit source 192.168.1.0 0.0.0.255', 'quit',
+      'nat address-group 1', 'address 100.1.1.1 100.1.1.1', 'quit',
+      'int g0/0/0', 'nat outbound 2000 address-group 1',
+    ], 'h3c');
+    const state = computeNetworkState(topo);
+    const ping = simulatePing(topo, state, 'pc1', '192.168.2.1');
+    const natHop = ping.hops.find((h) => h.action === 'nat');
+    expect(natHop).toBeTruthy();
+    expect(natHop!.detail).toContain('address-group 1');
+    expect(natHop!.detail).toContain('-> 100.1.1.1');
   });
 });

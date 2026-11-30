@@ -440,6 +440,7 @@ export const HclCanvas: React.FC<Props> = ({
                   autoFocus
                   defaultValue={a.text || ''}
                   placeholder="输入注释文字"
+                  onFocus={(e) => e.currentTarget.select()}
                   className="w-full bg-transparent outline-none border-none text-center text-[13px] leading-tight text-[#3c4043] px-1 select-text"
                   onPointerDown={(e) => e.stopPropagation()}
                   onDoubleClick={(e) => e.stopPropagation()}

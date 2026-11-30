@@ -17,7 +17,6 @@ import {
   Tags,
   RotateCcw,
   HelpCircle,
-  BookOpen,
   LayoutTemplate,
   ArrowLeftRight,
   Hand,
@@ -29,6 +28,8 @@ import {
   Camera,
   Eye,
   EyeOff,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import {
   Annotation,
@@ -43,7 +44,7 @@ import {
 import { computeNetworkState } from '../../engine/network';
 import { createInitialSession, executeCliCommand, getCliPrompt } from '../../engine/cli';
 import { createDevice, formatIfShort, getHclDeviceName, getModelSpec } from '../../engine/vendor';
-import { LabDefinition, SANDBOX_PRESETS } from '../../data/labs';
+import { LabDefinition, LabPack, SANDBOX_PRESETS } from '../../data/labs';
 import { HclCanvas, Viewport } from './Canvas';
 import { HclDeviceTile } from './icons';
 import { TerminalWindow, TerminalLogEntry, TerminalWindowState } from './TerminalWindow';
@@ -75,6 +76,9 @@ interface Props {
   onOpenCheatSheet: () => void;
   // lab-only
   labs?: LabDefinition[];
+  labPacks?: LabPack[];
+  activePackId?: 'basic' | 'dengfm';
+  onSelectPack?: (id: 'basic' | 'dengfm') => void;
   activeLab?: LabDefinition;
   passedLabIds?: Set<string>;
   onSelectLab?: (id: string) => void;
@@ -135,9 +139,12 @@ export const Workbench: React.FC<Props> = ({
   topology,
   onTopologyChange,
   onSwitchMode,
-  onVendorChange,
-  onOpenCheatSheet,
+  onVendorChange: _onVendorChange,
+  onOpenCheatSheet: _onOpenCheatSheet,
   labs,
+  labPacks,
+  activePackId,
+  onSelectPack,
   activeLab,
   passedLabIds,
   onSelectLab,
@@ -176,7 +183,10 @@ export const Workbench: React.FC<Props> = ({
   const historyRef = useRef<{ past: Topology[]; future: Topology[] }>({ past: [], future: [] });
   const clipboardRef = useRef<{ devices: Device[]; links: Link[] } | null>(null);
   const [closePrompt, setClosePrompt] = useState<{ kind: 'exit' } | { kind: 'window'; id: string } | null>(null);
-  const [dockTab, setDockTab] = useState<'main' | 'inspect' | 'capture'>('main');
+  const [dockTab, setDockTab] = useState<'main' | 'inspect' | 'capture'>(() =>
+    mode === 'lab' ? 'inspect' : 'main'
+  );
+  const [labPanelOpen, setLabPanelOpen] = useState<boolean>(true);
   const [captureLinks, setCaptureLinks] = useState<Set<string>>(new Set());
   const [packets, setPackets] = useState<CapturedPacket[]>([]);
   const [selectedPacketId, setSelectedPacketId] = useState<number | null>(null);
@@ -705,11 +715,7 @@ export const Workbench: React.FC<Props> = ({
   };
 
   const closeWindow = (id: string) => setWindows((prev) => prev.filter((w) => w.deviceId !== id));
-  /** Closing a terminal with unsaved canvas changes asks to export first. */
-  const requestCloseWindow = (id: string) => {
-    if (dirty) setClosePrompt({ kind: 'window', id });
-    else closeWindow(id);
-  };
+  const requestCloseWindow = (id: string) => closeWindow(id);
   const minimizeWindow = (id: string) => setWindows((prev) => prev.map((w) => (w.deviceId === id ? { ...w, minimized: true } : w)));
   const focusWindow = (id: string) => {
     zRef.current += 1;
@@ -1266,22 +1272,7 @@ export const Workbench: React.FC<Props> = ({
           <span className="font-medium">NetLab 数通实验室</span>
         </div>
         <div className="flex items-center gap-1.5">
-          {!sandbox && (
-            <div className="flex items-center rounded border border-[#d3d7dc] overflow-hidden text-[11.5px]">
-              <button
-                className={`px-2 py-[3px] ${vendor === 'huawei' ? 'bg-[#1e88e5] text-white' : 'bg-white text-[#5a6067] hover:bg-[#f2f4f6]'}`}
-                onClick={() => onVendorChange('huawei')}
-              >
-                华为 VRP
-              </button>
-              <button
-                className={`px-2 py-[3px] ${vendor === 'h3c' ? 'bg-[#1e88e5] text-white' : 'bg-white text-[#5a6067] hover:bg-[#f2f4f6]'}`}
-                onClick={() => onVendorChange('h3c')}
-              >
-                华三 Comware
-              </button>
-            </div>
-          )}
+          {/* 暂以华三 Comware 为标准，华为 eNSP 入口先隐藏 */}
           <button
             className="flex items-center gap-1 px-2 py-[3px] rounded border border-[#d3d7dc] bg-white text-[11.5px] text-[#3c4043] hover:bg-[#f2f4f6]"
             onClick={() => onSwitchMode(sandbox ? 'lab' : 'sandbox')}
@@ -1379,7 +1370,6 @@ export const Workbench: React.FC<Props> = ({
           <>
             <Sep />
             <ToolButton title="重置本关" onClick={() => onResetLab?.()}><RotateCcw className="w-4 h-4" /></ToolButton>
-            <ToolButton title="命令对照表" onClick={onOpenCheatSheet}><BookOpen className="w-4 h-4" /></ToolButton>
           </>
         )}
         <div className="ml-auto text-[11px] text-[#8a9199] pr-1 whitespace-nowrap">
@@ -1387,35 +1377,67 @@ export const Workbench: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Lab selector bar */}
+      {/* Lab pack & selector bar */}
       {!sandbox && labs && (
-        <div className="shrink-0 flex items-center gap-1 px-2 py-1.5 bg-white border-b border-[#d3d7dc] overflow-x-auto">
-          {labs.map((lab) => {
-            const active = lab.id === activeLab?.id;
-            const passed = passedLabIds?.has(lab.id);
-            return (
-              <button
-                key={lab.id}
-                onClick={() => onSelectLab?.(lab.id)}
-                className={`shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded border text-[12px] ${
-                  active
-                    ? 'border-[#1e88e5] bg-[#eaf3fd] text-[#1565c0]'
-                    : 'border-[#dfe3e7] bg-white text-[#5a6067] hover:bg-[#f2f4f6]'
-                }`}
-              >
-                <span className="text-[10.5px] text-[#8a9199]">#{lab.number}</span>
-                {lab.title}
-                {passed && <span className="text-[#2e7d32]">✓</span>}
-              </button>
-            );
-          })}
+        <div className="shrink-0 flex flex-col bg-white border-b border-[#d3d7dc]">
+          {labPacks && labPacks.length > 1 && (
+            <div className="flex items-center gap-1.5 px-2 pt-1.5 pb-1 border-b border-[#edf0f2] bg-[#f8f9fa]">
+              <span className="text-[11px] font-medium text-[#8a9199] mr-1">课程关卡包：</span>
+              {labPacks.map((pack) => {
+                const active = pack.id === activePackId;
+                const passedCount = pack.labs.filter((l) => passedLabIds?.has(l.id)).length;
+                return (
+                  <button
+                    key={pack.id}
+                    onClick={() => onSelectPack?.(pack.id)}
+                    title={pack.subtitle}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-[12px] font-medium transition-colors cursor-pointer border ${
+                      active
+                        ? 'bg-[#1e88e5] text-white border-[#1e88e5]'
+                        : 'bg-white text-[#5a6067] border-[#dfe3e7] hover:bg-[#f2f4f6]'
+                    }`}
+                  >
+                    <span>{pack.title}</span>
+                    <span
+                      className={`text-[10.5px] px-1.5 rounded-full ${
+                        active ? 'bg-white/20 text-white' : 'bg-[#edf0f2] text-[#8a9199]'
+                      }`}
+                    >
+                      {passedCount}/{pack.labs.length}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-1 px-2 py-1.5">
+            {labs.map((lab) => {
+              const active = lab.id === activeLab?.id;
+              const passed = passedLabIds?.has(lab.id);
+              return (
+                <button
+                  key={lab.id}
+                  onClick={() => onSelectLab?.(lab.id)}
+                  className={`shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded border text-[12px] cursor-pointer ${
+                    active
+                      ? 'border-[#1e88e5] bg-[#eaf3fd] text-[#1565c0]'
+                      : 'border-[#dfe3e7] bg-white text-[#5a6067] hover:bg-[#f2f4f6]'
+                  }`}
+                >
+                  <span className="text-[10.5px] text-[#8a9199]">#{lab.number}</span>
+                  {lab.title}
+                  {passed && <span className="text-[#2e7d32]">✓</span>}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
       {/* Main area */}
       <div className="flex-1 min-h-0 flex">
-        {/* Left device sidebar (sandbox only): expanded model list / HCL icon rail */}
-        {sandbox && (
+        {/* Left panel: device sidebar in sandbox, collapsible LabPanel in lab mode */}
+        {sandbox ? (
           <DeviceSidebar
             collapsed={sidebarCollapsed}
             onToggle={toggleSidebar}
@@ -1435,6 +1457,50 @@ export const Workbench: React.FC<Props> = ({
               setFlyout((prev) => (prev?.kind === kind ? null : { kind, top }));
             }}
           />
+        ) : labPanelOpen && activeLab ? (
+          <div className="w-[320px] shrink-0 min-h-0 flex flex-col bg-white border-r border-[#d3d7dc]">
+            <div className="h-8 shrink-0 flex items-center justify-between px-2.5 bg-[#f0f2f4] border-b border-[#dfe3e7]">
+              <span className="text-[12px] font-medium text-[#3c4043]">实验内容与任务</span>
+              <TipWrap label="隐藏实验任务">
+                <button
+                  onClick={() => setLabPanelOpen(false)}
+                  aria-label="隐藏实验任务"
+                  className="w-6 h-6 flex items-center justify-center rounded text-[#5a6067] hover:bg-[#e1e4e8] cursor-pointer"
+                >
+                  <PanelLeftClose className="w-4 h-4" />
+                </button>
+              </TipWrap>
+            </div>
+            <div className="flex-1 min-h-0">
+              <LabPanel
+                lab={activeLab}
+                checks={labChecks}
+                vendor={effectiveVendor}
+                allPassed={allPassed}
+                hasNext={Boolean(nextLab)}
+                onNext={() => nextLab && onSelectLab?.(nextLab.id)}
+                lastPing={lastPing}
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="w-8 shrink-0 flex flex-col items-center py-2 bg-[#f0f2f4] border-r border-[#d3d7dc]">
+            <TipWrap label="显示实验任务">
+              <button
+                onClick={() => setLabPanelOpen(true)}
+                aria-label="显示实验任务"
+                className="w-6 h-6 flex items-center justify-center rounded text-[#5a6067] hover:bg-[#e1e4e8] cursor-pointer"
+              >
+                <PanelLeftOpen className="w-4 h-4" />
+              </button>
+            </TipWrap>
+            <button
+              onClick={() => setLabPanelOpen(true)}
+              className="mt-2 text-[11px] text-[#5a6067] hover:text-[#1565c0] [writing-mode:vertical-rl] tracking-wider cursor-pointer"
+            >
+              实验任务
+            </button>
+          </div>
         )}
 
         {/* Canvas */}
@@ -1494,15 +1560,19 @@ export const Workbench: React.FC<Props> = ({
           />
         </div>
 
-        {/* Right dock: status/tasks + aggregate terminal + device inspector */}
+        {/* Right dock: status/inspector + capture */}
         <div className="w-[320px] shrink-0 min-h-0 flex flex-col bg-white">
           <div className="h-8 shrink-0 flex items-stretch bg-[#f0f2f4] border-b border-[#dfe3e7]">
-            {(
-              [
-                ['main', sandbox ? '状态' : '任务'],
-                ['inspect', '设备透视'],
-                ['capture', '抓包'],
-              ] as const
+            {(sandbox
+              ? ([
+                  ['main', '状态'],
+                  ['inspect', '设备透视'],
+                  ['capture', '抓包'],
+                ] as const)
+              : ([
+                  ['inspect', '设备透视'],
+                  ['capture', '抓包'],
+                ] as const)
             ).map(([key, label]) => (
               <button
                 key={key}
@@ -1523,8 +1593,7 @@ export const Workbench: React.FC<Props> = ({
             )}
           </div>
           <div className="flex-1 min-h-0">
-            {dockTab === 'main' &&
-              (sandbox ? (
+            {dockTab === 'main' && sandbox && (
                 <SandboxPanels
                   topology={topology}
                   state={networkState}
@@ -1543,19 +1612,7 @@ export const Workbench: React.FC<Props> = ({
                     })
                   }
                 />
-              ) : (
-                activeLab && (
-                  <LabPanel
-                    lab={activeLab}
-                    checks={labChecks}
-                    vendor={effectiveVendor}
-                    allPassed={allPassed}
-                    hasNext={Boolean(nextLab)}
-                    onNext={() => nextLab && onSelectLab?.(nextLab.id)}
-                    lastPing={lastPing}
-                  />
-                )
-              ))}
+            )}
             {dockTab === 'capture' && (
               <CapturePanel
                 packets={packets}

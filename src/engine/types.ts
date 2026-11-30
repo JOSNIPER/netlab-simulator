@@ -14,7 +14,7 @@ export type LinkMode = 'route' | 'access' | 'trunk' | 'hybrid';
 
 export interface InterfaceConfig {
   name: string;
-  kind: 'physical' | 'vlanif' | 'subif';
+  kind: 'physical' | 'vlanif' | 'subif' | 'agg';
   adminUp: boolean;
   linkMode: LinkMode;
   pvid: number;
@@ -25,6 +25,74 @@ export interface InterfaceConfig {
   parentIf?: string;
   description?: string;
   natOutboundAcl?: number;
+  /** H3C `nat outbound <acl> address-group <n>`: pool-based NAT. */
+  natOutboundGroup?: number;
+  /** H3C `dhcp select relay` + `dhcp relay server-address`: relay target servers. */
+  dhcpRelayServers?: string[];
+  /** H3C `stp cost <n>` / `stp edged-port`. */
+  stpCost?: number;
+  stpEdgedPort?: boolean;
+  /** H3C `port link-aggregation group <n>`: member of Bridge-Aggregation n. */
+  aggGroup?: number;
+  /** H3C `port-isolate enable group <n>`. */
+  isolateGroup?: number;
+  /** H3C interface-level `dot1x` enable. */
+  dot1xEnabled?: boolean;
+  /** H3C `packet-filter <acl> inbound|outbound`. */
+  packetFilters?: { acl: number; direction: 'inbound' | 'outbound' }[];
+  /** H3C `nat server` port mappings. */
+  natServers?: NatServerRule[];
+  /** H3C interface `rip summary-address` / `rip authentication-mode`. */
+  ripSummary?: { network: string; mask: string };
+  ripAuth?: string;
+}
+
+/** H3C `nat server protocol tcp global ... inside ...` static port mapping. */
+export interface NatServerRule {
+  protocol: 'tcp' | 'udp';
+  globalPort: number;
+  globalPortEnd?: number;
+  insideIp: string;
+  insidePort: number;
+  insidePortEnd?: number;
+}
+
+/** H3C `nat address-group <n>` pool. */
+export interface NatAddressGroup {
+  id: number;
+  start: string;
+  end: string;
+}
+
+/** H3C RIP process (`rip 1` / version 2 / network ...). */
+export interface RipConfig {
+  processId: number;
+  version: 1 | 2;
+  summary: boolean;
+  networks: string[];
+  silentInterfaces: string[];
+}
+
+/** H3C STP global config. */
+export interface StpConfig {
+  priority: number;
+}
+
+/** H3C local user (`local-user x class manage|network`). */
+export interface LocalUser {
+  name: string;
+  class: 'manage' | 'network';
+  password?: string;
+  serviceTypes: string[];
+  userRole?: string;
+}
+
+/** H3C VTY line block (`user-interface vty 0 4`). */
+export interface VtyConfig {
+  first: number;
+  last: number;
+  authenticationMode?: 'scheme' | 'password' | 'none';
+  userRole?: string;
 }
 
 export interface StaticRoute {
@@ -51,6 +119,13 @@ export interface AclRule {
   action: 'permit' | 'deny';
   source: string; // 'any' or IP
   wildcard?: string;
+  /** Advanced ACL (3000-3999) fields. */
+  protocol?: 'ip' | 'tcp' | 'udp' | 'icmp';
+  destination?: string; // 'any' or IP
+  destWildcard?: string;
+  destPortOp?: 'eq' | 'range';
+  destPort?: number;
+  destPortEnd?: number;
 }
 
 export interface PcConfig {
@@ -100,6 +175,7 @@ export interface DhcpPool {
   network?: string;
   mask?: string;
   gateway?: string;
+  dns?: string[];
 }
 
 export interface Device {
@@ -131,6 +207,24 @@ export interface Device {
   dhcpClient?: boolean;
   dhcpEnabled?: boolean;
   dhcpPools?: Record<string, DhcpPool>;
+  /** H3C `dhcp server forbidden-ip <low> [high]` ranges. */
+  dhcpForbidden?: { low: string; high: string }[];
+  /** H3C global `dot1x`. */
+  dot1xEnabled?: boolean;
+  /** H3C `port-isolate group <n>` declared groups. */
+  isolateGroups?: number[];
+  /** H3C RIP process. */
+  rip?: RipConfig | null;
+  /** H3C STP. */
+  stp?: StpConfig;
+  /** H3C AAA local users. */
+  localUsers?: Record<string, LocalUser>;
+  /** H3C VTY lines. */
+  vty?: VtyConfig;
+  telnetEnabled?: boolean;
+  ftpEnabled?: boolean;
+  /** H3C NAT address groups. */
+  natAddressGroups?: Record<number, NatAddressGroup>;
 }
 
 export interface Link {
@@ -162,7 +256,7 @@ export interface RouteEntry {
   destination: string;
   mask: string;
   prefixLen: number;
-  protocol: 'Direct' | 'Static' | 'OSPF';
+  protocol: 'Direct' | 'Static' | 'OSPF' | 'RIP';
   preference: number;
   cost: number;
   nextHop: string;
@@ -249,7 +343,11 @@ export type CliView =
   | 'wlan-st'
   | 'wlan-ap'
   | 'wlan-radio'
-  | 'dhcp-pool';
+  | 'dhcp-pool'
+  | 'rip'
+  | 'luser'
+  | 'vty'
+  | 'nat-group';
 
 export interface CliSessionState {
   view: CliView;
@@ -264,5 +362,8 @@ export interface CliSessionState {
   currentAp?: string;
   currentRadio?: number;
   currentPool?: string;
+  currentRipId?: number;
+  currentUser?: string;
+  currentNatGroup?: number;
   history: string[];
 }

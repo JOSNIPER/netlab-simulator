@@ -1,4 +1,5 @@
 import {
+  AclRule,
   CliSessionState,
   ComputedNetworkState,
   Device,
@@ -14,7 +15,7 @@ import {
   parseMaskInput,
 } from './ip';
 import { formatIfFull, formatIfShort, getModelSpec, resolveInterfaceName } from './vendor';
-import { simulatePing, simulateTracert } from './network';
+import { simulatePing, simulateTracert, packetFilterDenies } from './network';
 
 export interface CliExecResult {
   topology: Topology;
@@ -54,7 +55,7 @@ export function getCliPrompt(
     case 'vlan':
       return `[${device.name}-vlan${session.currentVlanId ?? 1}]`;
     case 'acl':
-      return `[${device.name}-acl-basic-${session.currentAclId ?? 2000}]`;
+      return `[${device.name}-acl-${(session.currentAclId ?? 2000) >= 3000 ? 'ipv4-adv' : 'ipv4-basic'}-${session.currentAclId ?? 2000}]`;
     case 'security-zone':
       return `[${device.name}-security-zone-${session.currentZone ?? 'Trust'}]`;
     case 'security-policy':
@@ -69,6 +70,16 @@ export function getCliPrompt(
       return `[${device.name}-wlan-ap-${session.currentAp ?? ''}-radio-${session.currentRadio ?? 1}]`;
     case 'dhcp-pool':
       return `[${device.name}-dhcp-pool-${session.currentPool ?? ''}]`;
+    case 'rip':
+      return `[${device.name}-rip-${session.currentRipId ?? 1}]`;
+    case 'luser': {
+      const u = device.localUsers?.[session.currentUser ?? ''];
+      return `[${device.name}-luser-${u?.class ?? 'manage'}-${session.currentUser ?? ''}]`;
+    }
+    case 'vty':
+      return `[${device.name}-line-vty${device.vty?.first ?? 0}-${device.vty?.last ?? 4}]`;
+    case 'nat-group':
+      return `[${device.name}-address-group-${session.currentNatGroup ?? 1}]`;
   }
 }
 
@@ -378,6 +389,20 @@ function handleDisplayCommand(
     return ['Error: Incomplete command. Try "display ip interface brief" or "display current-configuration".'];
   }
   const sub = tokens[1].toLowerCase();
+  if (sub === '?') {
+    return [
+      '  current-configuration   显示当前生效配置',
+      '  ip interface brief      显示接口 IP 与状态简表',
+      '  ip routing-table        显示 IPv4 路由表',
+      '  vlan                    显示 VLAN 信息',
+      '  ospf peer               显示 OSPF 邻居状态',
+      '  mac-address             显示 MAC 地址表',
+      '  arp                     显示 ARP 表',
+      '  version                 显示系统版本与硬件信息',
+      '  acl / nat               显示 ACL / NAT 配置',
+      '  hotkey / history-command / clock / this',
+    ];
+  }
 
   if (matchPrefix(sub, 'hotkey')) {
     return [
@@ -610,6 +635,62 @@ function handleDisplayCommand(
     ];
   }
 
+  if (matchPrefix(sub, 'stp')) {
+    const switches = Object.values(topology.devices).filter((d) => d.type === 'l2-switch' || d.type === 'l3-switch');
+    const root = [...switches].sort((a, b) => {
+      const pa = a.stp?.priority ?? 32768;
+      const pb = b.stp?.priority ?? 32768;
+      return pa - pb || a.name.localeCompare(b.name);
+    })[0];
+    const brief = tokens[2] && matchPrefix(tokens[2].toLowerCase(), 'brief');
+    const myPri = device.stp?.priority ?? 32768;
+    const ports = Object.values(device.interfaces).filter((i) => i.kind === 'physical');
+    if (brief) {
+      return [
+        ' MST ID   Port                    Role  STP State     Protection',
+        ...ports.map((i) => {
+          const up = state.interfaceUp[device.id]?.[i.name];
+          const role = i.stpEdgedPort ? 'DESI' : 'DESI';
+          const st = !up ? 'DOWN' : i.stpEdgedPort ? 'FORWARDING(EDGE)' : 'FORWARDING';
+          return ` 0        ${pad(i.name, 24)}${pad(role, 6)}${pad(st, 14)}NONE`;
+        }),
+        '（模拟简化：未计算真实 STP 阻塞端口，所有在用端口按转发显示）',
+      ];
+    }
+    return [
+      '-------[CIST Global Info][Mode MSTP]-------',
+      ` Bridge ID           : ${myPri}.${device.name}`,
+      ` Root ID             : ${root ? (root.stp?.priority ?? 32768) + '.' + root.name : '(none)'}`,
+      ` Root priority       : ${root?.stp?.priority ?? 32768}`,
+      ` Bridge priority     : ${myPri}`,
+      ` Port(s)             : ${ports.length}`,
+      ...ports.map((i) =>
+        `  ${i.name}: cost ${i.stpCost ?? 20000}${i.stpEdgedPort ? ', edged-port' : ''}`
+      ),
+      '（模拟简化：根桥按优先级最小者选举，未计算路径开销与阻塞状态）',
+    ];
+  }
+  if (matchPrefix(sub, 'link-aggregation')) {
+    const aggs = Object.values(device.interfaces).filter((i) => i.kind === 'agg');
+    if (!aggs.length) return ['No link aggregation group configured.'];
+    const out: string[] = [];
+    for (const agg of aggs) {
+      const gid = Number(agg.name.replace('BAGG', ''));
+      const members = Object.values(device.interfaces).filter((i) => i.aggGroup === gid);
+      out.push(`Aggregation Interface: Bridge-Aggregation${gid}`);
+      out.push(`Aggregation Mode: Static`);
+      out.push(`Loadsharing Type: Shar`);
+      out.push(`  Port                     Status   Priority Oper-Key`);
+      for (const m of members) {
+        const up = state.interfaceUp[device.id]?.[m.name] && m.adminUp;
+        out.push(`  ${pad(m.name, 25)}${pad(up ? 'S' : 'U', 9)}32768    ${gid}`);
+      }
+      if (!members.length) out.push('  (no member port)');
+    }
+    out.push('（S=Selected 生效，U=Unselected 未生效；模拟按成员口物理状态判定）');
+    return out;
+  }
+
   return [`Error: Unrecognized display option "${tokens.slice(1).join(' ')}".`];
 }
 
@@ -657,6 +738,74 @@ function executePcCommand(
       ],
     };
   }
+  /* ---- PC 侧 telnet / ftp 客户端（H3CNE ACL/NAT 实验用） ---- */
+  if ((cmd === 'telnet' || cmd === 'ftp') && tokens[1]) {
+    const targetIp = tokens[1];
+    if (!isValidIpv4(targetIp)) {
+      return { topology, session, lines: [`Error: 无效的目标地址 ${targetIp}。`] };
+    }
+    const pingRes = simulatePing(topology, state, device.id, targetIp);
+    if (!pingRes.success) {
+      return {
+        topology,
+        session,
+        lines: [
+          `Trying ${targetIp} ...`,
+          `% Connection timed out.（${cmd} 依赖网络可达：${pingRes.summaryReason}）`,
+        ],
+      };
+    }
+    // TCP 端口级 ACL 检查（telnet 23 / ftp 21）：沿 ICMP 探测经过的路径逐跳核对 packet-filter
+    const tcpPort = cmd === 'telnet' ? 23 : 21;
+    const srcIp = device.pcConfig?.ip || '';
+    for (const hop of pingRes.hops) {
+      const hopDev = topology.devices[hop.deviceId];
+      if (!hopDev) continue;
+      const deny =
+        packetFilterDenies(hopDev, hop.inIf, 'inbound', srcIp, targetIp, 'tcp', tcpPort) ??
+        packetFilterDenies(hopDev, hop.outIf, 'outbound', srcIp, targetIp, 'tcp', tcpPort);
+      if (deny) {
+        return {
+          topology,
+          session,
+          lines: [`Trying ${targetIp} ...`, `% Connection failed.（${deny}）`],
+        };
+      }
+    }
+    // 找到拥有该 IP 的设备，检查服务是否开启
+    let server: Device | undefined;
+    for (const d of Object.values(topology.devices)) {
+      if (d.pcConfig?.ip === targetIp) { server = d; break; }
+      if (Object.values(d.interfaces).some((i) => i.ip === targetIp)) { server = d; break; }
+    }
+    const enabled = cmd === 'telnet' ? server?.telnetEnabled : server?.ftpEnabled;
+    if (!enabled) {
+      return {
+        topology,
+        session,
+        lines: [
+          `Trying ${targetIp} ...`,
+          `% Connection refused.（目标可达但未开启 ${cmd} server，请在目标设备系统视图执行 ${cmd} server enable）`,
+        ],
+      };
+    }
+    const users = Object.values(server?.localUsers ?? {}).filter((u) => u.serviceTypes.includes(cmd));
+    const lines = cmd === 'telnet'
+      ? [
+          `Trying ${targetIp} ...`,
+          `Connected to ${targetIp} ...`,
+          users.length
+            ? `login: ${users[0].name}` + `\nPassword: ********\n（模拟登录成功，进入 <${server!.name}> 用户视图）`
+            : '（服务已开启；提示：还需 local-user + service-type telnet + user-interface vty authentication-mode scheme 才能完整认证）',
+        ]
+      : [
+          `Connecting to ${targetIp} ...`,
+          `220 FTP service ready.`,
+          users.length ? `User(${targetIp}): ${users[0].name}\n230 User logged in.（模拟）` : '（服务已开启，但未配置 ftp 类型的 local-user）',
+        ];
+    return { topology, session, lines };
+  }
+
   if (device.type === 'sta' && cmd === 'ssid' && tokens[1]) {
     const ssid = tokens.slice(1).join(' ');
     const nextTopo = cloneTopology(topology);
@@ -800,6 +949,14 @@ export function executeCliCommand(
   const tokens = trimmed.split(/\s+/);
   const first = tokens[0].toLowerCase();
 
+  if (first === '?') {
+    return {
+      topology,
+      session: nextSession,
+      lines: getCliHelpLines(device, nextSession, vendor),
+    };
+  }
+
   if (first === 'clear' || first === 'cls') {
     return { topology, session: nextSession, lines: [], clearScreen: true };
   }
@@ -819,6 +976,10 @@ export function executeCliCommand(
       'wlan-ap': 'system',
       'wlan-radio': 'wlan-ap',
       'dhcp-pool': 'system',
+      rip: 'system',
+      luser: 'system',
+      vty: 'system',
+      'nat-group': 'system',
     };
     const p = parent[nextSession.view];
     if (p) {
@@ -835,6 +996,9 @@ export function executeCliCommand(
         next.currentAp = undefined;
         next.currentRadio = undefined;
         next.currentPool = undefined;
+        next.currentRipId = undefined;
+        next.currentUser = undefined;
+        next.currentNatGroup = undefined;
       } else if (p === 'ospf') {
         next.currentAreaId = undefined;
       } else if (p === 'wlan-ap') {
@@ -871,6 +1035,9 @@ export function executeCliCommand(
         currentAp: undefined,
         currentRadio: undefined,
         currentPool: undefined,
+        currentRipId: undefined,
+        currentUser: undefined,
+        currentNatGroup: undefined,
       },
       lines: [],
     };
@@ -912,6 +1079,39 @@ export function executeCliCommand(
       ],
       triggerSave: true,
     };
+  }
+
+  /* ---- H3C 配置文件管理（用户视图） ---- */
+  if (nextSession.view === 'user') {
+    if (matchPrefix(first, 'reset') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'saved-configuration')) {
+      return {
+        topology,
+        session: nextSession,
+        lines: [
+          'The saved configuration file will be erased. Are you sure? [Y/N]:Y',
+          'Configuration file in flash is cleared.',
+          '（模拟：已清除保存的配置，当前运行配置不受影响，reboot 后生效）',
+        ],
+      };
+    }
+    if (matchPrefix(first, 'reboot')) {
+      return {
+        topology,
+        session: nextSession,
+        lines: [
+          'Start to check configuration with next startup configuration file, please wait.........DONE!',
+          'Current configuration may be lost after the reboot, save current configuration if you have not done so.',
+          '（模拟：设备重启完成，运行配置保留。真实设备重启会加载保存的配置）',
+        ],
+      };
+    }
+    if (matchPrefix(first, 'startup') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'saved-configuration') && tokens[2]) {
+      return {
+        topology,
+        session: nextSession,
+        lines: [`Please wait...... Done. 下次启动配置文件已设置为 ${tokens[2]}（模拟）。`],
+      };
+    }
   }
 
   // Fit AP: configuration is pushed centrally by its AC
@@ -998,6 +1198,18 @@ export function executeCliCommand(
           pvid: 1,
           allowedVlans: [],
           parentIf: resolved.parentIf,
+        };
+      } else if (resolved.isNewSubifOrVlanif === 'agg') {
+        if (nextDev.type !== 'l2-switch' && nextDev.type !== 'l3-switch') {
+          return { topology, session: nextSession, lines: ['Error: 仅交换机支持 Bridge-Aggregation 聚合口。'] };
+        }
+        nextDev.interfaces[resolved.canonical] = {
+          name: resolved.canonical,
+          kind: 'agg',
+          adminUp: true,
+          linkMode: 'access',
+          pvid: 1,
+          allowedVlans: [1],
         };
       }
       return {
@@ -1273,6 +1485,130 @@ export function executeCliCommand(
           lines: [],
         };
       }
+      if (
+        matchPrefix(first, 'dhcp') &&
+        tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'server') &&
+        tokens[2] && matchPrefix(tokens[2].toLowerCase(), 'forbidden-ip') &&
+        tokens[3]
+      ) {
+        const low = tokens[3];
+        const high = tokens[4] || low;
+        if (!isValidIpv4(low) || !isValidIpv4(high)) {
+          return { topology, session: nextSession, lines: ['Error: 用法 dhcp server forbidden-ip <低IP> [高IP]'] };
+        }
+        const nextTopo = cloneTopology(topology);
+        const dev = nextTopo.devices[device.id];
+        if (!dev.dhcpForbidden) dev.dhcpForbidden = [];
+        dev.dhcpForbidden.push({ low, high });
+        return { topology: nextTopo, session: nextSession, lines: [] };
+      }
+    }
+
+    /* ---- H3C STP ---- */
+    if (matchPrefix(first, 'stp') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'priority') && tokens[2]) {
+      const pri = Number(tokens[2]);
+      if (!Number.isInteger(pri) || pri < 0 || pri > 61440 || pri % 4096 !== 0) {
+        return { topology, session: nextSession, lines: ['Error: 优先级须为 4096 的倍数 (0-61440)。'] };
+      }
+      const nextTopo = cloneTopology(topology);
+      const dev = nextTopo.devices[device.id];
+      dev.stp = { ...(dev.stp ?? { priority: 32768 }), priority: pri };
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+
+    /* ---- H3C 802.1X / port-isolate ---- */
+    if (first === 'dot1x' && tokens.length === 1) {
+      const nextTopo = cloneTopology(topology);
+      nextTopo.devices[device.id].dot1xEnabled = true;
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+    if (matchPrefix(first, 'port-isolate') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'group') && tokens[2]) {
+      const g = Number(tokens[2]);
+      if (!Number.isInteger(g) || g < 1) {
+        return { topology, session: nextSession, lines: ['Error: 用法 port-isolate group <组号>'] };
+      }
+      const nextTopo = cloneTopology(topology);
+      const dev = nextTopo.devices[device.id];
+      if (!dev.isolateGroups) dev.isolateGroups = [];
+      if (!dev.isolateGroups.includes(g)) dev.isolateGroups.push(g);
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+
+    /* ---- H3C AAA local-user ---- */
+    if (matchPrefix(first, 'local-user') && tokens[1]) {
+      const uname = tokens[1];
+      let cls: 'manage' | 'network' = 'manage';
+      const ci = tokens.findIndex((t) => t.toLowerCase() === 'class');
+      if (ci >= 0 && tokens[ci + 1]) {
+        cls = tokens[ci + 1].toLowerCase() === 'network' ? 'network' : 'manage';
+      }
+      const nextTopo = cloneTopology(topology);
+      const dev = nextTopo.devices[device.id];
+      if (!dev.localUsers) dev.localUsers = {};
+      if (!dev.localUsers[uname]) dev.localUsers[uname] = { name: uname, class: cls, serviceTypes: [] };
+      return {
+        topology: nextTopo,
+        session: { ...nextSession, view: 'luser', currentUser: uname },
+        lines: [],
+      };
+    }
+
+    /* ---- H3C VTY lines ---- */
+    if (matchPrefix(first, 'user-interface') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'vty')) {
+      const firstNum = Number(tokens[2] ?? 0);
+      const lastNum = Number(tokens[3] ?? tokens[2] ?? 0);
+      if (!Number.isInteger(firstNum) || !Number.isInteger(lastNum) || lastNum < firstNum) {
+        return { topology, session: nextSession, lines: ['Error: 用法 user-interface vty <起始> [结束]'] };
+      }
+      const nextTopo = cloneTopology(topology);
+      const dev = nextTopo.devices[device.id];
+      dev.vty = { ...(dev.vty ?? { first: firstNum, last: lastNum }), first: firstNum, last: lastNum };
+      return { topology: nextTopo, session: { ...nextSession, view: 'vty' }, lines: [] };
+    }
+
+    /* ---- H3C Telnet / FTP server ---- */
+    if (matchPrefix(first, 'telnet') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'server') && tokens[2] && matchPrefix(tokens[2].toLowerCase(), 'enable')) {
+      const nextTopo = cloneTopology(topology);
+      nextTopo.devices[device.id].telnetEnabled = true;
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+    if (matchPrefix(first, 'ftp') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'server') && tokens[2] && matchPrefix(tokens[2].toLowerCase(), 'enable')) {
+      const nextTopo = cloneTopology(topology);
+      nextTopo.devices[device.id].ftpEnabled = true;
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+
+    /* ---- H3C RIP process ---- */
+    if (matchPrefix(first, 'rip')) {
+      if (device.type === 'l2-switch') {
+        return { topology, session: nextSession, lines: ['Error: 二层交换机不支持 RIP。'] };
+      }
+      const pid = tokens[1] && /^\d+$/.test(tokens[1]) ? Number(tokens[1]) : 1;
+      const nextTopo = cloneTopology(topology);
+      const dev = nextTopo.devices[device.id];
+      if (!dev.rip) dev.rip = { processId: pid, version: 1, summary: true, networks: [], silentInterfaces: [] };
+      return {
+        topology: nextTopo,
+        session: { ...nextSession, view: 'rip', currentRipId: pid },
+        lines: [],
+      };
+    }
+
+    /* ---- H3C NAT address-group ---- */
+    if (matchPrefix(first, 'nat') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'address-group') && tokens[2]) {
+      const gid = Number(tokens[2]);
+      if (!Number.isInteger(gid) || gid < 1) {
+        return { topology, session: nextSession, lines: ['Error: 用法 nat address-group <编号>'] };
+      }
+      const nextTopo = cloneTopology(topology);
+      const dev = nextTopo.devices[device.id];
+      if (!dev.natAddressGroups) dev.natAddressGroups = {};
+      if (!dev.natAddressGroups[gid]) dev.natAddressGroups[gid] = { id: gid, start: '', end: '' };
+      return {
+        topology: nextTopo,
+        session: { ...nextSession, view: 'nat-group', currentNatGroup: gid },
+        lines: [],
+      };
     }
   }
 
@@ -1505,20 +1841,187 @@ export function executeCliCommand(
       }
     }
 
-    // NAT outbound <acl>
+    // NAT outbound <acl> [address-group <n>]
     if (matchPrefix(first, 'nat') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'outbound') && tokens[2]) {
       const aclId = Number(tokens[2]);
       if (!Number.isInteger(aclId)) {
         return { topology, session: nextSession, lines: ['Error: 请指定合法的 ACL 编号，如 nat outbound 2000。'] };
       }
+      const gi = tokens.findIndex((t) => t.toLowerCase() === 'address-group');
+      const gid = gi >= 0 && tokens[gi + 1] ? Number(tokens[gi + 1]) : undefined;
+      if (gid !== undefined && (!Number.isInteger(gid) || !device.natAddressGroups?.[gid])) {
+        return { topology, session: nextSession, lines: ['Error: 地址池不存在，请先 nat address-group 创建并配置 address。'] };
+      }
       const nextTopo = cloneTopology(topology);
       nextTopo.devices[device.id].interfaces[ifName].natOutboundAcl = aclId;
+      nextTopo.devices[device.id].interfaces[ifName].natOutboundGroup = gid;
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+
+    /* ---- H3C NAT server (static port mapping) ---- */
+    if (matchPrefix(first, 'nat') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'server')) {
+      // nat server protocol tcp global current-interface 20 21 inside 192.168.1.10 20 21
+      const pi = tokens.findIndex((t) => t.toLowerCase() === 'protocol');
+      const gi = tokens.findIndex((t) => t.toLowerCase() === 'global');
+      const ii = tokens.findIndex((t) => t.toLowerCase() === 'inside');
+      if (pi < 0 || gi < 0 || ii < 0 || ii <= gi) {
+        return { topology, session: nextSession, lines: ['Error: 用法 nat server protocol tcp|udp global current-interface <端口>[结束端口] inside <IP> <端口>[结束端口]'] };
+      }
+      const proto = tokens[pi + 1]?.toLowerCase();
+      if (proto !== 'tcp' && proto !== 'udp') {
+        return { topology, session: nextSession, lines: ['Error: 协议须为 tcp 或 udp。'] };
+      }
+      const globalTokens = tokens.slice(gi + 1, ii);
+      const insideTokens = tokens.slice(ii + 1);
+      const gPorts = globalTokens.filter((t) => /^\d+$/.test(t)).map(Number);
+      const insideIp = insideTokens.find((t) => isValidIpv4(t));
+      const iPorts = insideTokens.filter((t) => /^\d+$/.test(t)).map(Number);
+      if (!gPorts.length || !insideIp || !iPorts.length) {
+        return { topology, session: nextSession, lines: ['Error: 缺少端口或 inside 地址。'] };
+      }
+      const nextTopo = cloneTopology(topology);
+      const target = nextTopo.devices[device.id].interfaces[ifName];
+      if (!target.natServers) target.natServers = [];
+      target.natServers.push({
+        protocol: proto,
+        globalPort: gPorts[0],
+        globalPortEnd: gPorts[1],
+        insideIp,
+        insidePort: iPorts[0],
+        insidePortEnd: iPorts[1],
+      });
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+
+    /* ---- H3C DHCP relay ---- */
+    if (matchPrefix(first, 'dhcp') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'select') && tokens[2]) {
+      const mode = tokens[2].toLowerCase();
+      if (mode !== 'relay' && mode !== 'server') {
+        return { topology, session: nextSession, lines: ['Error: 用法 dhcp select relay|server'] };
+      }
+      const nextTopo = cloneTopology(topology);
+      const target = nextTopo.devices[device.id].interfaces[ifName];
+      target.dhcpRelayServers = mode === 'relay' ? (target.dhcpRelayServers ?? []) : undefined;
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+    if (matchPrefix(first, 'dhcp') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'relay') &&
+        tokens[2] && matchPrefix(tokens[2].toLowerCase(), 'server-address') && tokens[3]) {
+      if (!isValidIpv4(tokens[3])) {
+        return { topology, session: nextSession, lines: ['Error: 无效的 DHCP 服务器地址。'] };
+      }
+      const nextTopo = cloneTopology(topology);
+      const target = nextTopo.devices[device.id].interfaces[ifName];
+      if (!target.dhcpRelayServers) target.dhcpRelayServers = [];
+      if (!target.dhcpRelayServers.includes(tokens[3])) target.dhcpRelayServers.push(tokens[3]);
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+
+    /* ---- H3C STP per-port ---- */
+    if (matchPrefix(first, 'stp') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'cost') && tokens[2]) {
+      const cost = Number(tokens[2]);
+      if (!Number.isInteger(cost) || cost < 1) {
+        return { topology, session: nextSession, lines: ['Error: 用法 stp cost <1-200000000>'] };
+      }
+      const nextTopo = cloneTopology(topology);
+      nextTopo.devices[device.id].interfaces[ifName].stpCost = cost;
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+    if (matchPrefix(first, 'stp') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'edged-port')) {
+      const nextTopo = cloneTopology(topology);
+      nextTopo.devices[device.id].interfaces[ifName].stpEdgedPort = true;
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+
+    /* ---- H3C link aggregation membership ---- */
+    if (matchPrefix(first, 'port') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'link-aggregation') &&
+        tokens[2] && matchPrefix(tokens[2].toLowerCase(), 'group') && tokens[3]) {
+      const g = Number(tokens[3]);
+      if (!Number.isInteger(g) || !device.interfaces[`BAGG${g}`]) {
+        return { topology, session: nextSession, lines: ['Error: 聚合组不存在，请先 interface Bridge-Aggregation 创建。'] };
+      }
+      if (iface.kind !== 'physical') {
+        return { topology, session: nextSession, lines: ['Error: 仅物理接口可加入聚合组。'] };
+      }
+      const nextTopo = cloneTopology(topology);
+      nextTopo.devices[device.id].interfaces[ifName].aggGroup = g;
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+
+    /* ---- H3C port-isolate membership ---- */
+    if (matchPrefix(first, 'port-isolate') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'enable') &&
+        tokens[2] && matchPrefix(tokens[2].toLowerCase(), 'group') && tokens[3]) {
+      const g = Number(tokens[3]);
+      if (!Number.isInteger(g) || !device.isolateGroups?.includes(g)) {
+        return { topology, session: nextSession, lines: ['Error: 隔离组不存在，请先在系统视图 port-isolate group 创建。'] };
+      }
+      const nextTopo = cloneTopology(topology);
+      nextTopo.devices[device.id].interfaces[ifName].isolateGroup = g;
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+
+    /* ---- H3C interface dot1x ---- */
+    if (first === 'dot1x' && tokens.length === 1) {
+      const nextTopo = cloneTopology(topology);
+      nextTopo.devices[device.id].interfaces[ifName].dot1xEnabled = true;
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+
+    /* ---- H3C packet-filter ---- */
+    if (matchPrefix(first, 'packet-filter') && tokens[1]) {
+      const aclId = Number(tokens[1]);
+      const dir = tokens[2]?.toLowerCase();
+      if (!Number.isInteger(aclId) || (dir !== 'inbound' && dir !== 'outbound')) {
+        return { topology, session: nextSession, lines: ['Error: 用法 packet-filter <acl编号> inbound|outbound'] };
+      }
+      if (!device.acls[aclId]) {
+        return { topology, session: nextSession, lines: ['Error: ACL 不存在，请先创建。'] };
+      }
+      const nextTopo = cloneTopology(topology);
+      const target = nextTopo.devices[device.id].interfaces[ifName];
+      if (!target.packetFilters) target.packetFilters = [];
+      target.packetFilters = target.packetFilters.filter((f) => f.direction !== dir);
+      target.packetFilters.push({ acl: aclId, direction: dir as 'inbound' | 'outbound' });
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+
+    /* ---- H3C RIP per-interface ---- */
+    if (matchPrefix(first, 'rip') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'summary-address') && tokens[2] && tokens[3]) {
+      const mask = parseMaskInput(tokens[3]);
+      if (!isValidIpv4(tokens[2]) || !mask) {
+        return { topology, session: nextSession, lines: ['Error: 用法 rip summary-address <网段> <掩码|位数>'] };
+      }
+      const nextTopo = cloneTopology(topology);
+      nextTopo.devices[device.id].interfaces[ifName].ripSummary = { network: tokens[2], mask };
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+    if (matchPrefix(first, 'rip') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'authentication-mode') && tokens[2]) {
+      const nextTopo = cloneTopology(topology);
+      nextTopo.devices[device.id].interfaces[ifName].ripAuth = tokens.slice(2).join(' ');
       return { topology: nextTopo, session: nextSession, lines: [] };
     }
   }
 
   // VLAN VIEW
   if (nextSession.view === 'vlan' && nextSession.currentVlanId !== undefined) {
+    // Comware 允许在 VLAN 视图里直接敲 vlan <id> 切到下一个 VLAN 视图
+    // （H3CNE 实验文档里的写法：[SW1-vlan10] vlan 20 -> [SW1-vlan20]）
+    if (matchPrefix(first, 'vlan') && tokens.length >= 2) {
+      const vids = parseVlanList(tokens.slice(1));
+      if (vids.length === 0) {
+        return { topology, session: nextSession, lines: ['Error: 无效的 VLAN ID (1-4094)。'] };
+      }
+      const nextTopo = cloneTopology(topology);
+      const nextDev = nextTopo.devices[device.id];
+      for (const vid of vids) {
+        if (!nextDev.vlans[vid]) nextDev.vlans[vid] = { id: vid };
+      }
+      return {
+        topology: nextTopo,
+        session: { ...nextSession, view: 'vlan', currentVlanId: vids[0] },
+        lines: [],
+      };
+    }
+
     if (matchPrefix(first, 'name') && tokens[1]) {
       const nextTopo = cloneTopology(topology);
       nextTopo.devices[device.id].vlans[nextSession.currentVlanId] = {
@@ -1561,6 +2064,14 @@ export function executeCliCommand(
 
   // OSPF AREA VIEW
   if (nextSession.view === 'ospf-area' && nextSession.currentAreaId) {
+    // Comware 允许在 area 视图内直接切另一个 area（[R1-ospf-1-area-0.0.0.0] area 1）
+    if (matchPrefix(first, 'area') && tokens[1]) {
+      const areaId = normalizeAreaId(tokens[1]);
+      if (!areaId) {
+        return { topology, session: nextSession, lines: ['Error: 无效的 Area ID (如 0 或 0.0.0.0)。'] };
+      }
+      return { topology, session: { ...nextSession, currentAreaId: areaId }, lines: [] };
+    }
     if (matchPrefix(first, 'network') && tokens.length >= 3) {
       const net = tokens[1];
       const wc = tokens[2];
@@ -1600,18 +2111,67 @@ export function executeCliCommand(
       }
       const action = tokens[idx]?.toLowerCase();
       if (action !== 'permit' && action !== 'deny') {
-        return { topology, session: nextSession, lines: ['Error: 用法 rule [id] permit|deny source <ip|any> [wildcard]'] };
+        return { topology, session: nextSession, lines: ['Error: 用法 rule [id] permit|deny [ip|tcp|udp|icmp] source <ip|any> [反掩码] [destination <ip|any> [反掩码]] [destination-port eq <port>|range <p1> <p2>]'] };
       }
       idx++;
-      if (tokens[idx] && matchPrefix(tokens[idx].toLowerCase(), 'source')) idx++;
-      const src = tokens[idx] || 'any';
-      const wc = tokens[idx + 1];
-      if (src !== 'any' && !isValidIpv4(src)) {
-        return { topology, session: nextSession, lines: ['Error: 无效的源地址。'] };
+      // optional protocol (advanced ACL)
+      let protocol: 'ip' | 'tcp' | 'udp' | 'icmp' | undefined;
+      const protoTok = tokens[idx]?.toLowerCase();
+      if (protoTok === 'ip' || protoTok === 'tcp' || protoTok === 'udp' || protoTok === 'icmp') {
+        protocol = protoTok;
+        idx++;
+      }
+      const rule: AclRule = { id: ruleId, action, source: 'any', protocol };
+      // walk keyword fields
+      while (idx < tokens.length) {
+        const kw = tokens[idx].toLowerCase();
+        if (kw === 'source') {
+          idx++;
+          const src = tokens[idx] || 'any';
+          if (src !== 'any' && !isValidIpv4(src)) {
+            return { topology, session: nextSession, lines: ['Error: 无效的源地址。'] };
+          }
+          rule.source = src;
+          idx++;
+          if (tokens[idx] && (isValidIpv4(tokens[idx]) || tokens[idx] === '0')) {
+            rule.wildcard = tokens[idx] === '0' ? '0.0.0.0' : tokens[idx];
+            idx++;
+          }
+        } else if (kw === 'destination') {
+          idx++;
+          const dst = tokens[idx] || 'any';
+          if (dst !== 'any' && !isValidIpv4(dst)) {
+            return { topology, session: nextSession, lines: ['Error: 无效的目的地址。'] };
+          }
+          rule.destination = dst;
+          idx++;
+          if (tokens[idx] && (isValidIpv4(tokens[idx]) || tokens[idx] === '0')) {
+            rule.destWildcard = tokens[idx] === '0' ? '0.0.0.0' : tokens[idx];
+            idx++;
+          }
+        } else if (kw === 'destination-port') {
+          idx++;
+          const op = tokens[idx]?.toLowerCase();
+          if (op === 'eq' && tokens[idx + 1] && /^\d+$/.test(tokens[idx + 1])) {
+            rule.destPortOp = 'eq';
+            rule.destPort = Number(tokens[idx + 1]);
+            idx += 2;
+          } else if (op === 'range' && /^\d+$/.test(tokens[idx + 1] || '') && /^\d+$/.test(tokens[idx + 2] || '')) {
+            rule.destPortOp = 'range';
+            rule.destPort = Number(tokens[idx + 1]);
+            rule.destPortEnd = Number(tokens[idx + 2]);
+            idx += 3;
+          } else {
+            return { topology, session: nextSession, lines: ['Error: 用法 destination-port eq <端口> | range <端口1> <端口2>'] };
+          }
+        } else {
+          return { topology, session: nextSession, lines: [`Error: 无法识别的规则字段 "${tokens[idx]}"。`] };
+        }
       }
       const nextTopo = cloneTopology(topology);
       const list = nextTopo.devices[device.id].acls[nextSession.currentAclId] || [];
-      list.push({ id: ruleId, action, source: src, wildcard: wc });
+      list.push(rule);
+      list.sort((a, b) => a.id - b.id);
       nextTopo.devices[device.id].acls[nextSession.currentAclId] = list;
       return { topology: nextTopo, session: nextSession, lines: [] };
     }
@@ -1752,6 +2312,118 @@ export function executeCliCommand(
     }
   }
 
+  // RIP VIEW
+  if (nextSession.view === 'rip' && device.rip) {
+    if (matchPrefix(first, 'version') && tokens[1]) {
+      const v = Number(tokens[1]);
+      if (v !== 1 && v !== 2) {
+        return { topology, session: nextSession, lines: ['Error: 版本须为 1 或 2。'] };
+      }
+      const nextTopo = cloneTopology(topology);
+      nextTopo.devices[device.id].rip!.version = v as 1 | 2;
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+    if (matchPrefix(first, 'undo') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'summary')) {
+      const nextTopo = cloneTopology(topology);
+      nextTopo.devices[device.id].rip!.summary = false;
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+    if (matchPrefix(first, 'summary') && tokens.length === 1) {
+      const nextTopo = cloneTopology(topology);
+      nextTopo.devices[device.id].rip!.summary = true;
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+    if (matchPrefix(first, 'network') && tokens[1]) {
+      if (!isValidIpv4(tokens[1])) {
+        return { topology, session: nextSession, lines: ['Error: 用法 network <主类网段>，如 network 192.168.1.0'] };
+      }
+      const nextTopo = cloneTopology(topology);
+      const rip = nextTopo.devices[device.id].rip!;
+      if (!rip.networks.includes(tokens[1])) rip.networks.push(tokens[1]);
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+    if (matchPrefix(first, 'undo') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'network') && tokens[2]) {
+      const nextTopo = cloneTopology(topology);
+      const rip = nextTopo.devices[device.id].rip!;
+      rip.networks = rip.networks.filter((n) => n !== tokens[2]);
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+    if (matchPrefix(first, 'silent-interface') && tokens[1]) {
+      const resolved = resolveInterfaceName(device, tokens.slice(1).join(''));
+      if (!resolved) {
+        return { topology, session: nextSession, lines: ['Error: 未找到该接口。'] };
+      }
+      const nextTopo = cloneTopology(topology);
+      const rip = nextTopo.devices[device.id].rip!;
+      if (!rip.silentInterfaces.includes(resolved.canonical)) rip.silentInterfaces.push(resolved.canonical);
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+  }
+
+  // LOCAL USER VIEW
+  if (nextSession.view === 'luser' && nextSession.currentUser && device.localUsers?.[nextSession.currentUser]) {
+    const uname = nextSession.currentUser;
+    if (matchPrefix(first, 'password') && tokens[1]) {
+      // password simple <pwd> / password cipher <pwd>（模拟统一按明文存储）
+      const mode = tokens[1].toLowerCase();
+      const pwd = (mode === 'simple' || mode === 'cipher') ? tokens[2] : tokens[1];
+      if (!pwd) {
+        return { topology, session: nextSession, lines: ['Error: 用法 password simple|cipher <密码>'] };
+      }
+      const nextTopo = cloneTopology(topology);
+      nextTopo.devices[device.id].localUsers![uname].password = pwd;
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+    if (matchPrefix(first, 'service-type') && tokens[1]) {
+      const nextTopo = cloneTopology(topology);
+      const u = nextTopo.devices[device.id].localUsers![uname];
+      for (const st of tokens.slice(1)) {
+        if (!u.serviceTypes.includes(st.toLowerCase())) u.serviceTypes.push(st.toLowerCase());
+      }
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+    if (matchPrefix(first, 'authorization-attribute') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'user-role') && tokens[2]) {
+      const nextTopo = cloneTopology(topology);
+      nextTopo.devices[device.id].localUsers![uname].userRole = tokens[2];
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+  }
+
+  // VTY VIEW
+  if (nextSession.view === 'vty' && device.vty) {
+    if (matchPrefix(first, 'authentication-mode') && tokens[1]) {
+      const mode = tokens[1].toLowerCase();
+      if (mode !== 'scheme' && mode !== 'password' && mode !== 'none') {
+        return { topology, session: nextSession, lines: ['Error: 用法 authentication-mode scheme|password|none'] };
+      }
+      const nextTopo = cloneTopology(topology);
+      nextTopo.devices[device.id].vty!.authenticationMode = mode as 'scheme' | 'password' | 'none';
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+    if (matchPrefix(first, 'user-role') && tokens[1]) {
+      const nextTopo = cloneTopology(topology);
+      nextTopo.devices[device.id].vty!.userRole = tokens[1];
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+    if (matchPrefix(first, 'protocol') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'inbound')) {
+      return { topology, session: nextSession, lines: [] };
+    }
+  }
+
+  // NAT ADDRESS GROUP VIEW
+  if (nextSession.view === 'nat-group' && nextSession.currentNatGroup !== undefined && device.natAddressGroups?.[nextSession.currentNatGroup]) {
+    if (matchPrefix(first, 'address') && tokens[1] && tokens[2]) {
+      if (!isValidIpv4(tokens[1]) || !isValidIpv4(tokens[2])) {
+        return { topology, session: nextSession, lines: ['Error: 用法 address <起始IP> <结束IP>'] };
+      }
+      const nextTopo = cloneTopology(topology);
+      const g = nextTopo.devices[device.id].natAddressGroups![nextSession.currentNatGroup];
+      g.start = tokens[1];
+      g.end = tokens[2];
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+  }
+
   // DHCP POOL VIEW
   if (nextSession.view === 'dhcp-pool' && nextSession.currentPool) {
     const poolName = nextSession.currentPool;
@@ -1772,6 +2444,15 @@ export function executeCliCommand(
       }
       const nextTopo = cloneTopology(topology);
       nextTopo.devices[device.id].dhcpPools![poolName].gateway = tokens[1];
+      return { topology: nextTopo, session: nextSession, lines: [] };
+    }
+    if (matchPrefix(first, 'dns-list') && tokens[1]) {
+      const servers = tokens.slice(1);
+      if (!servers.every(isValidIpv4)) {
+        return { topology, session: nextSession, lines: ['Error: 用法 dns-list <DNS1> [DNS2 ...]'] };
+      }
+      const nextTopo = cloneTopology(topology);
+      nextTopo.devices[device.id].dhcpPools![poolName].dns = servers;
       return { topology: nextTopo, session: nextSession, lines: [] };
     }
   }
@@ -1848,7 +2529,15 @@ export function getCliHelpLines(
         '  wlan ap <name> model <model>  AC：登记 AP（serial-id / radio / 绑定模板）',
         '  wlan auto-ap enable           AC：允许 AP 自动上线',
         '  dhcp enable / dhcp server ip-pool <name>  DHCP 服务器与地址池',
-        '  display ...                   查看配置、接口、路由表、VLAN、OSPF 邻居',
+        '  dhcp server forbidden-ip <low> [high]     排除不参与分配的地址',
+        '  rip [进程号]                  启动 RIP（version 2 / undo summary / network）',
+        '  stp priority <4096倍数>       STP 桥优先级',
+        '  dot1x / port-isolate group <n>  802.1X 与端口隔离组',
+        '  local-user <name> class manage|network  本地用户（密码/服务类型/角色）',
+        '  user-interface vty 0 4        VTY 线路（authentication-mode scheme）',
+        '  telnet server enable / ftp server enable  开启远程管理服务',
+        '  nat address-group <n>         NAT 地址池（address 起止IP）',
+        '  display ...                   查看配置、接口、路由表、VLAN、OSPF 邻居、STP、聚合',
         '  quit / return                 返回上一级 / 返回用户视图',
       ];
     case 'interface':
@@ -1865,7 +2554,14 @@ export function getCliHelpLines(
         vendor === 'huawei'
           ? '  dot1q termination vid <id>    子接口终结 VLAN 标签 (华为)'
           : '  vlan-type dot1q vid <id>      子接口终结 VLAN 标签 (华三)',
-        '  nat outbound <acl>            配置 Easy IP 出方向地址转换',
+        '  nat outbound <acl> [address-group <n>]  出方向 NAT（Easy IP 或地址池）',
+        '  nat server protocol tcp global ... inside ...  端口映射',
+        '  packet-filter <acl> inbound|outbound  接口挂 ACL 过滤',
+        '  dhcp select relay / dhcp relay server-address <ip>  DHCP 中继',
+        '  stp cost <n> / stp edged-port  STP 路径开销 / 边缘端口',
+        '  port link-aggregation group <n>  加入聚合组',
+        '  port-isolate enable group <n>  加入端口隔离组',
+        '  rip summary-address <网段> <掩码> / rip authentication-mode ...  RIP 汇总与认证',
         '  display this                  查看当前接口配置',
         '  quit / return                 退出接口视图',
       ];
@@ -1883,6 +2579,7 @@ export function getCliHelpLines(
       ];
     case 'vlan':
       return [
+        '  vlan <id>                     在 VLAN 视图内直接切到另一个 VLAN（H3C 写法）',
         '  name <vlan-name>              设置 VLAN 名称',
         '  port <interface>              将接口直接加入当前 VLAN (华三快捷写法)',
         '  quit / return                 退出 VLAN 视图',
@@ -1936,6 +2633,33 @@ export function getCliHelpLines(
       return [
         '  network <ip> mask <mask|prefix> 地址池网段',
         '  gateway-list <ip>             下发给客户端的网关',
+        '  dns-list <ip> [ip2 ...]       下发给客户端的 DNS',
+        '  quit / return                 退出地址池视图',
+      ];
+    case 'rip':
+      return [
+        '  version 1|2                   RIP 版本（实验常用 version 2）',
+        '  undo summary                  关闭自动汇总',
+        '  network <主类网段>            宣告网段（如 network 192.168.1.0）',
+        '  silent-interface <接口>       抑制该接口发送 RIP 更新（只收不发）',
+        '  quit / return                 退出 RIP 视图',
+      ];
+    case 'luser':
+      return [
+        '  password simple|cipher <pwd>  设置用户密码',
+        '  service-type telnet|ftp|lan-access ...  授权服务类型',
+        '  authorization-attribute user-role level-15  授权用户角色',
+        '  quit / return                 退出本地用户视图',
+      ];
+    case 'vty':
+      return [
+        '  authentication-mode scheme|password|none  认证方式',
+        '  user-role level-<n>           登录后的用户角色',
+        '  quit / return                 退出 VTY 视图',
+      ];
+    case 'nat-group':
+      return [
+        '  address <起始IP> <结束IP>     NAT 地址池范围',
         '  quit / return                 退出地址池视图',
       ];
   }
@@ -1983,6 +2707,16 @@ export function autocompleteCli(
       'wlan auto-ap enable',
       'dhcp enable',
       'dhcp server ip-pool',
+      'dhcp server forbidden-ip',
+      'rip',
+      'stp priority',
+      'dot1x',
+      'port-isolate group',
+      'local-user',
+      'user-interface vty',
+      'telnet server enable',
+      'ftp server enable',
+      'nat address-group',
       'undo',
       'display version',
       'display acl',
@@ -2007,13 +2741,24 @@ export function autocompleteCli(
       vendor === 'huawei' ? 'dot1q termination vid' : 'vlan-type dot1q vid',
       vendor === 'huawei' ? 'undo portswitch' : 'port link-mode route',
       'nat outbound',
+      'nat server protocol',
+      'packet-filter',
+      'dhcp select relay',
+      'dhcp relay server-address',
+      'stp cost',
+      'stp edged-port',
+      'port link-aggregation group',
+      'port-isolate enable group',
+      'dot1x',
+      'rip summary-address',
+      'rip authentication-mode',
       'display this',
       'quit',
       'return',
     ],
     ospf: ['area 0', 'display ospf peer', 'quit', 'return'],
-    'ospf-area': ['network', 'undo network', 'display ospf peer', 'quit', 'return'],
-    vlan: ['name', 'port', 'quit', 'return'],
+    'ospf-area': ['network', 'undo network', 'area', 'display ospf peer', 'quit', 'return'],
+    vlan: ['vlan', 'name', 'port', 'quit', 'return'],
     acl: ['rule permit source', 'rule deny source', 'quit', 'return'],
     'security-zone': ['import interface', 'undo import interface', 'quit', 'return'],
     'security-policy': ['rule name', 'undo rule name', 'quit', 'return'],
@@ -2021,7 +2766,11 @@ export function autocompleteCli(
     'wlan-st': ['ssid', 'service-template enable', 'undo service-template enable', 'quit', 'return'],
     'wlan-ap': ['serial-id', 'radio 1', 'quit', 'return'],
     'wlan-radio': ['radio enable', 'undo radio enable', 'service-template', 'quit', 'return'],
-    'dhcp-pool': ['network', 'gateway-list', 'quit', 'return'],
+    'dhcp-pool': ['network', 'gateway-list', 'dns-list', 'quit', 'return'],
+    rip: ['version 2', 'undo summary', 'network', 'silent-interface', 'quit', 'return'],
+    luser: ['password simple', 'service-type', 'authorization-attribute user-role', 'quit', 'return'],
+    vty: ['authentication-mode scheme', 'user-role', 'quit', 'return'],
+    'nat-group': ['address', 'quit', 'return'],
   };
 
   const list =

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Topology, VendorMode } from './engine/types';
-import { LABS, SANDBOX_PRESETS } from './data/labs';
+import { LABS, LAB_PACKS, SANDBOX_PRESETS } from './data/labs';
 import { getHclDeviceName, getModelSpec } from './engine/vendor';
 import { Workbench } from './components/hcl/Workbench';
 import { CheatSheetModal } from './components/CheatSheetModal';
@@ -48,7 +48,8 @@ function loadPassedLabs(): Set<string> {
 export function App() {
   const [mode, setMode] = useState<'sandbox' | 'lab'>('sandbox');
   const [vendor, setVendor] = useState<VendorMode>('h3c');
-  const [activeLabId, setActiveLabId] = useState<string>(LABS[0].id);
+  const [activePackId, setActivePackId] = useState<'basic' | 'dengfm'>('basic');
+  const [activeLabId, setActiveLabId] = useState<string>(LAB_PACKS[0].labs[0].id);
   const [resetSignal, setResetSignal] = useState(0);
 
   const [labTopology, setLabTopology] = useState<Topology>(() => LABS[0].createTopology());
@@ -65,11 +66,21 @@ export function App() {
     }
   }, [sandboxTopology]);
 
-  const activeLab = LABS.find((l) => l.id === activeLabId) ?? LABS[0];
+  const activePack = LAB_PACKS.find((p) => p.id === activePackId) ?? LAB_PACKS[0];
+  const activeLab = activePack.labs.find((l) => l.id === activeLabId) ?? activePack.labs[0];
   const activeTopology = mode === 'lab' ? labTopology : sandboxTopology;
   const setActiveTopology = (updater: Topology | ((prev: Topology) => Topology)) => {
     if (mode === 'lab') setLabTopology(updater);
     else setSandboxTopology(updater);
+  };
+
+  const handleSelectPack = (packId: 'basic' | 'dengfm') => {
+    const pack = LAB_PACKS.find((p) => p.id === packId);
+    if (!pack || !pack.labs.length) return;
+    setActivePackId(packId);
+    setActiveLabId(pack.labs[0].id);
+    setLabTopology(pack.labs[0].createTopology());
+    setResetSignal((n) => n + 1);
   };
 
   const handleSelectLab = (labId: string) => {
@@ -114,7 +125,10 @@ export function App() {
         onSwitchMode={handleSwitchMode}
         onVendorChange={setVendor}
         onOpenCheatSheet={() => setCheatSheetOpen(true)}
-        labs={LABS}
+        labs={activePack.labs}
+        labPacks={LAB_PACKS}
+        activePackId={activePackId}
+        onSelectPack={handleSelectPack}
         activeLab={activeLab}
         passedLabIds={passedLabIds}
         onSelectLab={handleSelectLab}

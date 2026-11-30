@@ -874,6 +874,98 @@ export function computeNetworkState(topology: Topology): ComputedNetworkState {
     }
   }
 
+  // 4.5 RIP distance-vector calculation (H3C `rip` / version 2 / network / silent-interface)
+  {
+    const ripCovers = (dev: Device, ip: string, mask: string): boolean => {
+      if (!dev.rip || dev.rip.networks.length === 0) return false;
+      const net = networkAddress(ip, mask);
+      if (dev.rip.networks.includes(net)) return true;
+      const first = Number(ip.split('.')[0]);
+      const classMask = first < 128 ? '255.0.0.0' : first < 192 ? '255.255.0.0' : '255.255.255.0';
+      return dev.rip.networks.includes(networkAddress(ip, classMask));
+    };
+
+    interface RipEdge { from: string; to: string; fromIp: string; toIf: string; }
+    const ripEdges: RipEdge[] = [];
+    const ripNodes = new Set<string>();
+    for (const link of topology.links) {
+      const a = topology.devices[link.fromDeviceId];
+      const b = topology.devices[link.toDeviceId];
+      if (!a?.rip || !b?.rip) continue;
+      const aIf = a.interfaces[link.fromIf];
+      const bIf = b.interfaces[link.toIf];
+      if (!aIf?.ip || !bIf?.ip || !aIf.mask || !bIf.mask) continue;
+      if (!interfaceUp[a.id]?.[aIf.name] || !interfaceUp[b.id]?.[bIf.name]) continue;
+      if (networkAddress(aIf.ip, aIf.mask) !== networkAddress(bIf.ip, bIf.mask)) continue;
+      if (!ripCovers(a, aIf.ip, aIf.mask) || !ripCovers(b, bIf.ip, bIf.mask)) continue;
+      ripNodes.add(a.id);
+      ripNodes.add(b.id);
+      // silent-interface 只收不发
+      if (!a.rip.silentInterfaces.includes(aIf.name)) {
+        ripEdges.push({ from: a.id, to: b.id, fromIp: aIf.ip, toIf: bIf.name });
+      }
+      if (!b.rip.silentInterfaces.includes(bIf.name)) {
+        ripEdges.push({ from: b.id, to: a.id, fromIp: bIf.ip, toIf: aIf.name });
+      }
+    }
+
+    interface RipRoute { mask: string; prefix: number; cost: number; nextHop: string; outIf: string; }
+    const ripTables: Record<string, Map<string, RipRoute>> = {};
+    for (const id of ripNodes) {
+      ripTables[id] = new Map();
+      const dev = topology.devices[id];
+      for (const rif of Object.values(dev.interfaces)) {
+        if (!isL3Interface(dev, rif) || !interfaceUp[id]?.[rif.name]) continue;
+        const l3 = getEffectiveL3Ip(dev, rif.name, dhcpLeases);
+        if (!l3 || !ripCovers(dev, l3.ip, l3.mask)) continue;
+        const prefix = maskToPrefix(l3.mask);
+        if (prefix === null) continue;
+        const net = networkAddress(l3.ip, l3.mask);
+        ripTables[id].set(`${net}/${prefix}`, { mask: l3.mask, prefix, cost: 0, nextHop: '', outIf: rif.name });
+      }
+    }
+    // Bellman-Ford 松弛，最多 15 跳
+    for (let iter = 0; iter < 16; iter++) {
+      let changed = false;
+      for (const edge of ripEdges) {
+        const srcTable = ripTables[edge.from];
+        const dstTable = ripTables[edge.to];
+        if (!srcTable || !dstTable) continue;
+        for (const [key, r] of srcTable.entries()) {
+          const cost = r.cost + 1;
+          if (cost > 15) continue;
+          const existing = dstTable.get(key);
+          if (!existing || cost < existing.cost) {
+            dstTable.set(key, { mask: r.mask, prefix: r.prefix, cost, nextHop: edge.fromIp, outIf: edge.toIf });
+            changed = true;
+          }
+        }
+      }
+      if (!changed) break;
+    }
+    for (const [devId, table] of Object.entries(ripTables)) {
+      for (const [key, r] of table.entries()) {
+        if (r.cost === 0) continue; // 本地直连已有 Direct 路由
+        const [net] = key.split('/');
+        const alreadyDirect = routingTables[devId].some(
+          (x) => x.protocol === 'Direct' && x.destination === net && x.prefixLen === r.prefix
+        );
+        if (alreadyDirect) continue;
+        routingTables[devId].push({
+          destination: net,
+          mask: r.mask,
+          prefixLen: r.prefix,
+          protocol: 'RIP',
+          preference: 100,
+          cost: r.cost,
+          nextHop: r.nextHop,
+          outIf: r.outIf,
+          active: true,
+        });
+      }
+    }
+  }
+
   // 5. Static routes (with iterative next-hop resolution so recursive & floating routes work!)
   for (const dev of Object.values(topology.devices)) {
     if (dev.type === 'pc' || dev.type === 'l2-switch' || dev.type === 'ap' || dev.type === 'sta') continue;
@@ -961,18 +1053,67 @@ function lookupBestRoute(routes: RouteEntry[], targetIp: string): RouteEntry | n
   return null;
 }
 
-function evaluateAcl(rules: AclRule[] | undefined, srcIp: string): boolean {
+/** Match one ACL rule against a packet (advanced fields optional). */
+function aclRuleMatches(
+  rule: AclRule,
+  srcIp: string,
+  dstIp?: string,
+  proto?: 'icmp' | 'tcp' | 'udp',
+  dport?: number
+): boolean {
+  if (rule.protocol && rule.protocol !== 'ip') {
+    if (!proto || rule.protocol !== proto) return false;
+  }
+  if (rule.source !== 'any' && !matchesWildcard(srcIp, rule.source, rule.wildcard ?? '0.0.0.0')) return false;
+  if (rule.destination && rule.destination !== 'any') {
+    if (!dstIp || !matchesWildcard(dstIp, rule.destination, rule.destWildcard ?? '0.0.0.0')) return false;
+  }
+  if (rule.destPortOp) {
+    if (dport === undefined) return false;
+    if (rule.destPortOp === 'eq' && dport !== rule.destPort) return false;
+    if (rule.destPortOp === 'range' && (dport < (rule.destPort ?? 0) || dport > (rule.destPortEnd ?? 0))) return false;
+  }
+  return true;
+}
+
+function evaluateAcl(
+  rules: AclRule[] | undefined,
+  srcIp: string,
+  dstIp?: string,
+  proto?: 'icmp' | 'tcp' | 'udp',
+  dport?: number
+): boolean {
   if (!rules || rules.length === 0) return false;
   for (const rule of rules) {
-    if (rule.source === 'any') {
-      return rule.action === 'permit';
-    }
-    const wc = rule.wildcard ?? '0.0.0.0';
-    if (matchesWildcard(srcIp, rule.source, wc)) {
+    if (aclRuleMatches(rule, srcIp, dstIp, proto, dport)) {
       return rule.action === 'permit';
     }
   }
   return false;
+}
+
+/** H3C `packet-filter` on an interface: returns deny description or null (default permit). */
+export function packetFilterDenies(
+  dev: Device,
+  ifName: string | undefined,
+  direction: 'inbound' | 'outbound',
+  srcIp: string,
+  dstIp: string,
+  proto?: 'icmp' | 'tcp' | 'udp',
+  dport?: number
+): string | null {
+  if (!ifName) return null;
+  const f = dev.interfaces[ifName]?.packetFilters?.find((x) => x.direction === direction);
+  if (!f) return null;
+  const rules = dev.acls[f.acl] ?? [];
+  for (const r of rules) {
+    if (aclRuleMatches(r, srcIp, dstIp, proto, dport)) {
+      return r.action === 'deny'
+        ? `${dev.name} 接口 ${ifName} ${direction} 命中 ACL ${f.acl} rule ${r.id}（deny），报文丢弃`
+        : null;
+    }
+  }
+  return null; // H3C packet-filter 默认放行未匹配流量
 }
 
 function findDeviceOwningIp(
@@ -1072,6 +1213,36 @@ function traceOneWay(
     const curDev = topology.devices[curDevId];
     if (!curDev) break;
 
+    // 目的 IP 是本机接口：本地交付（ping 路由器/三层交换机接口 IP 的场景）
+    const ownIfHere = Object.values(curDev.interfaces).find((iface) => {
+      if (!state.interfaceUp[curDev.id]?.[iface.name]) return false;
+      const l3 = getEffectiveL3Ip(curDev, iface.name, state.dhcpLeases);
+      return l3?.ip === dstIp;
+    });
+    if (ownIfHere) {
+      const pfSelf = packetFilterDenies(curDev, curInIf, 'inbound', currentSrcIp, dstIp, 'icmp');
+      if (pfSelf) {
+        hops.push({ step: step++, deviceId: curDev.id, deviceName: curDev.name, inIf: curInIf, action: 'drop', detail: pfSelf, direction });
+        return { delivered: false, translatedSrcIp: currentSrcIp, hops, dropReason: pfSelf, beginnerTip: '报文被接口上的 packet-filter ACL 拒绝：检查 rule 的 source/destination 与挂接方向。' };
+      }
+      hops.push({
+        step: step++,
+        deviceId: curDev.id,
+        deviceName: curDev.name,
+        inIf: ownIfHere.name,
+        action: 'deliver',
+        detail: `目的 IP ${dstIp} 为本机接口 ${ownIfHere.name}，直接响应`,
+        direction,
+      });
+      return {
+        delivered: true,
+        deliveredDevId: curDev.id,
+        deliveredIfName: ownIfHere.name,
+        translatedSrcIp: currentSrcIp,
+        hops,
+      };
+    }
+
     if (visitedL3.has(curDevId)) {
       const reason = `在 ${curDev.name} 检测到路由环路（TTL 超时）`;
       hops.push({
@@ -1144,6 +1315,30 @@ function traceOneWay(
       };
     }
 
+    // H3C packet-filter（接口挂 ACL）：入方向 / 出方向，ICMP 报文
+    const pfDeny =
+      packetFilterDenies(curDev, curInIf, 'inbound', currentSrcIp, dstIp, 'icmp') ??
+      packetFilterDenies(curDev, route.outIf, 'outbound', currentSrcIp, dstIp, 'icmp');
+    if (pfDeny) {
+      hops.push({
+        step: step++,
+        deviceId: curDev.id,
+        deviceName: curDev.name,
+        inIf: curInIf,
+        outIf: route.outIf,
+        action: 'drop',
+        detail: pfDeny,
+        direction,
+      });
+      return {
+        delivered: false,
+        translatedSrcIp: currentSrcIp,
+        hops,
+        dropReason: pfDeny,
+        beginnerTip: `报文被接口上的 packet-filter ACL 拒绝：检查 rule 的 source/destination 与挂接方向（inbound 在入接口、outbound 在出接口）。`,
+      };
+    }
+
     // Firewall inter-zone security policy (stateful: reply traffic of an allowed session passes)
     if (curDev.type === 'firewall' && direction === 'forward' && curInIf) {
       const zoneOf = (ifn?: string) =>
@@ -1190,19 +1385,23 @@ function traceOneWay(
       }
     }
 
-    // Easy IP NAT outbound translation (on forward path)
+    // NAT outbound translation (on forward path): Easy IP (interface IP) or address-group pool
     if (direction === 'forward' && outIf.natOutboundAcl !== undefined) {
       const aclRules = curDev.acls[outIf.natOutboundAcl];
-      if (evaluateAcl(aclRules, currentSrcIp) && outIf.ip) {
+      const pool = outIf.natOutboundGroup !== undefined ? curDev.natAddressGroups?.[outIf.natOutboundGroup] : undefined;
+      const translatedIp = pool ? pool.start : outIf.ip;
+      if (evaluateAcl(aclRules, currentSrcIp, dstIp, 'icmp') && translatedIp) {
         const oldIp = currentSrcIp;
-        currentSrcIp = outIf.ip;
+        currentSrcIp = translatedIp;
         hops.push({
           step: step++,
           deviceId: curDev.id,
           deviceName: curDev.name,
           outIf: outIf.name,
           action: 'nat',
-          detail: `${curDev.name} 在 ${outIf.name} 触发 Easy IP NAT：源 IP ${oldIp} -> ${currentSrcIp}`,
+          detail: pool
+            ? `${curDev.name} 在 ${outIf.name} 触发地址池 NAT（address-group ${outIf.natOutboundGroup}）：源 IP ${oldIp} -> ${currentSrcIp}`
+            : `${curDev.name} 在 ${outIf.name} 触发 Easy IP NAT：源 IP ${oldIp} -> ${currentSrcIp}`,
           direction,
         });
       }
