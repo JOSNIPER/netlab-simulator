@@ -3,7 +3,7 @@ import { computeNetworkState, simulatePing } from './network';
 import { createInitialSession, executeCliCommand } from './cli';
 import { createDevice } from './vendor';
 import { Topology, VendorMode } from './types';
-import { BASIC_LABS, DENGFM_LABS, LABS, LAB_PACKS, SANDBOX_PRESETS } from '../data/labs';
+import { BASIC_LABS, LABS, LAB_PACKS, RS_PLUS_LABS, SANDBOX_PRESETS, SECURITY_LABS } from '../data/labs';
 import { buildPingPackets, buildDhcpPackets, writePcap } from './capture';
 
 function runCommands(
@@ -256,6 +256,14 @@ describe('NetLab simulation & CLI engine', () => {
     expect(simulatePing(topo, state, 'pc1', '192.168.20.10').success).toBe(true);
   });
 
+  it('sandbox roas preset is ping-ready out of the box', () => {
+    const topo = SANDBOX_PRESETS[1].createTopology();
+    const state = computeNetworkState(topo);
+    expect(simulatePing(topo, state, 'pc1', '192.168.10.1').success).toBe(true);
+    expect(simulatePing(topo, state, 'pc2', '192.168.20.1').success).toBe(true);
+    expect(simulatePing(topo, state, 'pc1', '192.168.20.10').success).toBe(true);
+  });
+
   it('brings a Fit AP online via AC and serves DHCP to an associated STA', () => {
     let topo: Topology = { devices: {}, links: [] };
     const add = (id: string, type: Parameters<typeof createDevice>[1], model: string, x: number, y: number) => {
@@ -371,157 +379,158 @@ describe('NetLab simulation & CLI engine', () => {
     expect(dhcp.map((p) => p.info.split(' ')[1])).toEqual(['Discover', 'Offer', 'Request', 'ACK']);
   });
 
-  it('completes all 7 Deng Fangming H3CNE course labs in DENGFM_LABS pack', () => {
-    expect(LAB_PACKS).toHaveLength(2);
+  it('completes H3CNE-RS+ (13 labs) and H3CNE-Security (5 labs) course packs', () => {
+    expect(LAB_PACKS).toHaveLength(3);
     expect(BASIC_LABS).toHaveLength(6);
-    expect(DENGFM_LABS).toHaveLength(7);
+    expect(RS_PLUS_LABS).toHaveLength(13);
+    expect(SECURITY_LABS).toHaveLength(5);
 
-    // dfm-1: VLAN + Trunk
-    let topo1 = DENGFM_LABS[0].createTopology();
-    const swCmds = [
-      'sys', 'vlan 10', 'quit', 'vlan 20', 'quit',
-      'int g0/1', 'port link-type access', 'port access vlan 10',
-      'int g0/2', 'port link-type access', 'port access vlan 20',
-      'int g0/6', 'port link-type trunk', 'port trunk permit vlan 10 20',
-    ];
-    topo1 = runCommands(topo1, 'sw1', swCmds, 'h3c');
-    topo1 = runCommands(topo1, 'sw2', swCmds, 'h3c');
-    expect(DENGFM_LABS[0].checks.every((c) => c.verify(topo1, computeNetworkState(topo1)))).toBe(true);
+    // rs-1: IP / Telnet / FTP
+    let t1 = RS_PLUS_LABS[0].createTopology();
+    t1 = runCommands(t1, 'r1', ['sys', 'int g0/0', 'ip add 1.1.1.1 24'], 'h3c');
+    t1 = runCommands(
+      t1,
+      'r2',
+      [
+        'sys',
+        'int g0/0',
+        'ip add 1.1.1.2 24',
+        'quit',
+        'telnet server enable',
+        'ftp server enable',
+        'local-user wangdaye class manage',
+        'password simple 123456',
+        'service-type telnet ftp',
+      ],
+      'h3c'
+    );
+    expect(RS_PLUS_LABS[0].checks.every((c) => c.verify(t1, computeNetworkState(t1)))).toBe(true);
 
-    // dfm-2: Multi-hop static routing
-    let topo2 = DENGFM_LABS[1].createTopology();
-    topo2 = runCommands(topo2, 'r1', ['sys', 'ip route-static 192.168.3.0 24 10.1.1.2'], 'h3c');
-    topo2 = runCommands(topo2, 'r2', ['sys', 'ip route-static 192.168.1.0 24 10.1.1.1', 'ip route-static 192.168.3.0 24 10.4.4.2'], 'h3c');
-    topo2 = runCommands(topo2, 'r3', ['sys', 'ip route-static 192.168.1.0 24 10.4.4.1'], 'h3c');
-    expect(DENGFM_LABS[1].checks.every((c) => c.verify(topo2, computeNetworkState(topo2)))).toBe(true);
-
-    // dfm-3 (lab-7): Router-on-a-stick
-    let topo7 = DENGFM_LABS[2].createTopology();
-    topo7 = runCommands(
-      topo7,
+    // rs-4: Port isolate
+    let t4 = RS_PLUS_LABS[3].createTopology();
+    t4 = runCommands(
+      t4,
       'sw1',
-      [
-        'sys',
-        'vlan 10',
-        'quit',
-        'vlan 20',
-        'quit',
-        'int g0/1',
-        'port link-type access',
-        'port access vlan 10',
-        'int g0/2',
-        'port link-type access',
-        'port access vlan 20',
-        'int g0/6',
-        'port link-type trunk',
-        'port trunk permit vlan 10 20',
-      ],
+      ['sys', 'port-isolate group 1', 'int g1/0/1', 'port-isolate enable group 1', 'int g1/0/2', 'port-isolate enable group 1'],
       'h3c'
     );
-    topo7 = runCommands(
-      topo7,
+    expect(RS_PLUS_LABS[3].checks.every((c) => c.verify(t4, computeNetworkState(t4)))).toBe(true);
+
+    // rs-6: Wired PC DHCP + forbidden-ip
+    let t6 = RS_PLUS_LABS[5].createTopology();
+    t6 = runCommands(
+      t6,
       'r1',
-      [
-        'sys',
-        'int g0/0.10',
-        'vlan-type dot1q vid 10',
-        'ip add 192.168.10.1 24',
-        'int g0/0.20',
-        'vlan-type dot1q vid 20',
-        'ip add 192.168.20.1 24',
-      ],
-      'h3c'
-    );
-    const state7 = computeNetworkState(topo7);
-    expect(DENGFM_LABS[2].checks.every((c) => c.verify(topo7, state7))).toBe(true);
-
-    // dfm-4 (lab-8): Multi-area OSPF
-    let topo8 = DENGFM_LABS[3].createTopology();
-    topo8 = runCommands(
-      topo8,
-      'r3',
-      [
-        'sys',
-        'ospf 1 router-id 3.3.3.3',
-        'area 0',
-        'network 100.2.2.0 0.0.0.255',
-        'network 192.168.3.0 0.0.0.255',
-      ],
-      'h3c'
-    );
-    const state8 = computeNetworkState(topo8);
-    expect(DENGFM_LABS[3].checks.every((c) => c.verify(topo8, state8))).toBe(true);
-
-    // dfm-5 (lab-9): ACL + Easy IP NAT
-    let topo9 = DENGFM_LABS[4].createTopology();
-    expect(simulatePing(topo9, computeNetworkState(topo9), 'pc1', '202.100.1.2').success).toBe(false);
-    topo9 = runCommands(
-      topo9,
-      'r1',
-      [
-        'sys',
-        'acl basic 2000',
-        'rule permit source 192.168.1.0 0.0.0.255',
-        'quit',
-        'int g0/1',
-        'nat outbound 2000',
-      ],
-      'h3c'
-    );
-    const state9 = computeNetworkState(topo9);
-    expect(DENGFM_LABS[4].checks.every((c) => c.verify(topo9, state9))).toBe(true);
-
-    // dfm-6 (lab-10): DHCP + WLAN
-    let topo10 = DENGFM_LABS[5].createTopology();
-    topo10 = runCommands(
-      topo10,
-      'ac1',
       [
         'sys',
         'dhcp enable',
-        'dhcp server ip-pool p1',
-        'network 192.168.10.0 mask 24',
-        'gateway-list 192.168.10.1',
+        'dhcp server ip-pool 1',
+        'network 192.168.1.0 mask 255.255.255.0',
+        'gateway-list 192.168.1.254',
         'quit',
-        'wlan service-template 1',
-        'ssid H3CNE-WLAN',
-        'service-template enable',
-        'quit',
-        'wlan ap ap1 model WA4320',
-        'serial-id 210235A1B2C30001',
-        'radio 1',
-        'radio enable',
-        'service-template 1',
+        'dhcp server forbidden-ip 192.168.1.10 192.168.1.20',
       ],
       'h3c'
     );
-    topo10 = runCommands(topo10, 'sta1', ['ssid H3CNE-WLAN', 'ipconfig dhcp'], 'h3c');
-    const state10 = computeNetworkState(topo10);
-    expect(DENGFM_LABS[5].checks.every((c) => c.verify(topo10, state10))).toBe(true);
+    t6 = runCommands(t6, 'pc3', ['ipconfig dhcp'], 'h3c');
+    t6 = runCommands(t6, 'pc4', ['ipconfig dhcp'], 'h3c');
+    const s6 = computeNetworkState(t6);
+    expect(s6.dhcpLeases['pc3']?.ip).toBe('192.168.1.21');
+    expect(RS_PLUS_LABS[5].checks.every((c) => c.verify(t6, s6))).toBe(true);
 
-    // dfm-7: Firewall inter-zone security policy
-    let topoFw = DENGFM_LABS[6].createTopology();
-    topoFw = runCommands(
-      topoFw,
-      'fw1',
+    // rs-10: RIP v2
+    let t10 = RS_PLUS_LABS[9].createTopology();
+    t10 = runCommands(
+      t10,
+      'r3',
+      ['sys', 'rip 1', 'version 2', 'undo summary', 'network 192.168.2.0', 'network 172.16.0.0', 'silent-interface g0/1'],
+      'h3c'
+    );
+    expect(RS_PLUS_LABS[9].checks.every((c) => c.verify(t10, computeNetworkState(t10)))).toBe(true);
+
+    // rs-12: ACL packet-filter
+    let t12 = RS_PLUS_LABS[11].createTopology();
+    t12 = runCommands(
+      t12,
+      'r1',
+      ['sys', 'acl basic 2000', 'rule deny source 192.168.1.1 0', 'rule permit source any', 'quit', 'int g0/0', 'packet-filter 2000 inbound'],
+      'h3c'
+    );
+    expect(RS_PLUS_LABS[11].checks.every((c) => c.verify(t12, computeNetworkState(t12)))).toBe(true);
+
+    // sec-2: L3 Firewall
+    let sec2 = SECURITY_LABS[1].createTopology();
+    sec2 = runCommands(
+      sec2,
+      'fw',
       [
         'sys',
         'security-zone name Trust',
         'import interface GE0/0/0',
         'quit',
         'security-zone name Untrust',
-        'import interface GE0/0/1',
+        'import interface GE0/0/2',
         'quit',
+        'ip route-static 192.168.101.0 24 10.1.1.2',
         'security-policy ip',
-        'rule name allow_out',
+        'rule name Permit_Trust_Untrust',
         'source-zone Trust',
         'destination-zone Untrust',
         'action pass',
       ],
       'h3c'
     );
-    const stateFw = computeNetworkState(topoFw);
-    expect(DENGFM_LABS[6].checks.every((c) => c.verify(topoFw, stateFw))).toBe(true);
+    expect(SECURITY_LABS[1].checks.every((c) => c.verify(sec2, computeNetworkState(sec2)))).toBe(true);
+
+    // sec-4: Trust / DMZ / Untrust
+    let sec4 = SECURITY_LABS[3].createTopology();
+    sec4 = runCommands(
+      sec4,
+      'fw',
+      [
+        'sys',
+        'security-zone name Trust',
+        'import interface GE0/0/0',
+        'quit',
+        'security-zone name DMZ',
+        'import interface GE0/0/3',
+        'quit',
+        'security-zone name Untrust',
+        'import interface GE0/0/2',
+        'quit',
+        'security-policy ip',
+        'rule name Trust_DMZ',
+        'source-zone Trust',
+        'destination-zone DMZ',
+        'action pass',
+      ],
+      'h3c'
+    );
+    expect(SECURITY_LABS[3].checks.every((c) => c.verify(sec4, computeNetworkState(sec4)))).toBe(true);
+
+    // sec-5: Firewall NAT
+    let sec5 = SECURITY_LABS[4].createTopology();
+    sec5 = runCommands(
+      sec5,
+      'fw',
+      [
+        'sys',
+        'security-policy ip',
+        'rule name Trust_Untrust',
+        'source-zone Trust',
+        'destination-zone Untrust',
+        'action pass',
+        'quit',
+        'quit',
+        'acl basic 2000',
+        'rule permit source 192.168.101.0 0.0.0.255',
+        'quit',
+        'int g0/2',
+        'nat outbound 2000',
+      ],
+      'h3c'
+    );
+    expect(SECURITY_LABS[4].checks.every((c) => c.verify(sec5, computeNetworkState(sec5)))).toBe(true);
   });
 });
 

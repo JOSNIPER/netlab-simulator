@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Topology, VendorMode } from './engine/types';
-import { LABS, LAB_PACKS, SANDBOX_PRESETS } from './data/labs';
+import { LABS, LAB_PACKS, LabPackId, SANDBOX_PRESETS } from './data/labs';
 import { getHclDeviceName, getModelSpec } from './engine/vendor';
 import { Workbench } from './components/hcl/Workbench';
 import { CheatSheetModal } from './components/CheatSheetModal';
@@ -48,7 +48,7 @@ function loadPassedLabs(): Set<string> {
 export function App() {
   const [mode, setMode] = useState<'sandbox' | 'lab'>('sandbox');
   const [vendor, setVendor] = useState<VendorMode>('h3c');
-  const [activePackId, setActivePackId] = useState<'basic' | 'dengfm'>('basic');
+  const [activePackId, setActivePackId] = useState<LabPackId>('basic');
   const [activeLabId, setActiveLabId] = useState<string>(LAB_PACKS[0].labs[0].id);
   const [resetSignal, setResetSignal] = useState(0);
 
@@ -74,7 +74,7 @@ export function App() {
     else setSandboxTopology(updater);
   };
 
-  const handleSelectPack = (packId: 'basic' | 'dengfm') => {
+  const handleSelectPack = (packId: LabPackId) => {
     const pack = LAB_PACKS.find((p) => p.id === packId);
     if (!pack || !pack.labs.length) return;
     setActivePackId(packId);

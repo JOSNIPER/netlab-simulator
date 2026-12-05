@@ -61,7 +61,7 @@ function getEffectiveL3Ip(
 ): { ip: string; mask: string } | null {
   if (device.type === 'pc' || device.type === 'sta') {
     const lease = leases?.[device.id];
-    if (lease && device.type === 'sta' && device.dhcpClient) {
+    if (lease && device.dhcpClient) {
       return { ip: lease.ip, mask: lease.mask };
     }
     if (device.pcConfig?.ip && device.pcConfig?.mask && isValidIpv4(device.pcConfig.ip)) {
@@ -380,6 +380,17 @@ function discoverL2DomainPeers(
 
         if (outTag === 'deny') continue;
 
+        // H3C port-isolate：入端口与出端口同属一个隔离组时二层丢弃（不影响去往网关/非隔离端口）
+        if (inIface.isolateGroup !== undefined && outIface.isolateGroup === inIface.isolateGroup) {
+          drops.push({
+            deviceId: dev.id,
+            deviceName: dev.name,
+            ifName: outIface.name,
+            reason: `${dev.name} 端口隔离：${inIface.name} 与 ${outIface.name} 同属隔离组 ${inIface.isolateGroup}，二层报文被丢弃`,
+          });
+          continue;
+        }
+
         const conn = getConnectedEndpoint(topology, dev.id, outIface.name);
         if (!conn || !ifUp[conn.peerDeviceId]?.[conn.peerIf]) continue;
 
@@ -564,14 +575,20 @@ export function computeNetworkState(topology: Topology): ComputedNetworkState {
     }
   }
 
-  /* ---- DHCP leases for STA clients (server pool reachable in same L2 domain) ---- */
+  /* ---- DHCP leases for STA & PC clients (server pool reachable in same L2 domain) ---- */
   const dhcpLeases: Record<string, { ip: string; mask: string; gateway?: string }> = {};
   const poolCursor: Record<string, number> = {};
   const clients = Object.values(topology.devices)
-    .filter((d) => d.type === 'sta' && d.dhcpClient && !d.pcConfig?.ip && interfaceUp[d.id]?.['Wlan0'])
+    .filter((d) => {
+      if (!d.dhcpClient || d.pcConfig?.ip) return false;
+      if (d.type === 'sta') return Boolean(interfaceUp[d.id]?.['Wlan0']);
+      if (d.type === 'pc') return Boolean(interfaceUp[d.id]?.['Eth0']);
+      return false;
+    })
     .sort((a, b) => a.id.localeCompare(b.id));
   for (const c of clients) {
-    const { peers } = discoverL2DomainPeers(topology, interfaceUp, c.id, 'Wlan0');
+    const clientIf = c.type === 'sta' ? 'Wlan0' : 'Eth0';
+    const { peers } = discoverL2DomainPeers(topology, interfaceUp, c.id, clientIf);
     let done = false;
     for (const p of peers) {
       if (done) break;
@@ -586,12 +603,17 @@ export function computeNetworkState(topology: Topology): ComputedNetworkState {
           pool.gateway || '',
           ...Object.values(dhcpLeases).map((l) => l.ip),
         ]);
+        const isForbidden = (candInt: number) =>
+          (srv.dhcpForbidden || []).some(
+            (r) => candInt >= ipToInt(r.low) && candInt <= ipToInt(r.high)
+          );
         let cursor = poolCursor[key] ?? 10;
         let ip = '';
         for (let tries = 0; tries < 200; tries++) {
-          const cand = intToIp(base + cursor);
+          const candInt = base + cursor;
+          const cand = intToIp(candInt);
           cursor += 1;
-          if (!used.has(cand) && ipInNetwork(cand, pool.network, pool.mask)) {
+          if (!used.has(cand) && !isForbidden(candInt) && ipInNetwork(cand, pool.network, pool.mask)) {
             ip = cand;
             break;
           }
@@ -1523,6 +1545,22 @@ function traceOneWay(
   };
 }
 
+/** Echo-reply TTL base by platform: Comware 255, Windows-like PC/STA 128, Linux-like Server 64. */
+export function ttlBaseFor(device?: Device): number {
+  if (!device) return 128;
+  if (device.type === 'pc' || device.type === 'sta') return device.model === 'Server' ? 64 : 128;
+  return 255;
+}
+
+function findIpOwner(topology: Topology, state: ComputedNetworkState, ip: string): Device | undefined {
+  return Object.values(topology.devices).find(
+    (d) =>
+      d.pcConfig?.ip === ip ||
+      state.dhcpLeases[d.id]?.ip === ip ||
+      Object.values(d.interfaces).some((i) => i.ip === ip)
+  );
+}
+
 export function simulatePing(
   topology: Topology,
   state: ComputedNetworkState,
@@ -1577,7 +1615,7 @@ export function simulatePing(
   // Determine source IP
   let sourceIp = '';
   if (srcDev.type === 'pc' || srcDev.type === 'sta') {
-    const lease = srcDev.type === 'sta' ? state.dhcpLeases[srcDev.id] : undefined;
+    const lease = state.dhcpLeases[srcDev.id];
     const effIp = lease?.ip || srcDev.pcConfig?.ip || '';
     const effMask = lease?.mask || srcDev.pcConfig?.mask || '';
     const portName = srcDev.type === 'pc' ? 'Eth0' : 'Wlan0';
@@ -1719,7 +1757,8 @@ export function simulatePing(
 
   const hopCount = Math.max(1, fwd.hops.filter((h) => h.action === 'l3-route').length + 1);
   const rttMs = hopCount * 4 + 2;
-  const ttl = Math.max(1, 128 - hopCount);
+  const ttl = Math.max(1, ttlBaseFor(findIpOwner(topology, state, targetIp)) - fwd.hops.filter((h) => h.action === 'l3-route').length);
+  const reqTtl = ttlBaseFor(topology.devices[sourceDeviceId]);
 
   const cliLines = [
     `  PING ${targetIp}: 56 data bytes, press CTRL_C to break`,
@@ -1742,6 +1781,8 @@ export function simulatePing(
     sourceIp,
     targetIp,
     rttMs,
+    ttl,
+    reqTtl,
     hops: allHops,
     summaryReason: `双向通信正常（往返 ${rttMs} ms）`,
     beginnerTip: `太棒了！数据包经过 ${fwd.hops.length} 步顺利到达 ${targetIp} 并成功原路返回。`,

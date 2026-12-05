@@ -6,4 +6,6 @@ export default defineConfig({
   // relative base so the built SPA also works from file:// inside Electron
   base: './',
   plugins: [react(), tailwindcss()],
+  // keep the documented dev port (README / help page say 5199)
+  server: { port: 5199 },
 });

@@ -14,7 +14,7 @@ import {
   normalizeAreaId,
   parseMaskInput,
 } from './ip';
-import { formatIfFull, formatIfShort, getModelSpec, resolveInterfaceName } from './vendor';
+import { formatIfFull, formatIfShort, getModelSpec, resolveInterfaceName, SESSION_START } from './vendor';
 import { simulatePing, simulateTracert, packetFilterDenies } from './network';
 
 export interface CliExecResult {
@@ -463,9 +463,14 @@ function handleDisplayCommand(
   }
   if (matchPrefix(sub, 'version')) {
     const spec = getModelSpec(device.type, device.model);
+    const upMin = Math.max(0, Math.floor((Date.now() - (device.bootedAt ?? SESSION_START)) / 60000));
+    const upW = Math.floor(upMin / 10080);
+    const upD = Math.floor((upMin % 10080) / 1440);
+    const upH = Math.floor((upMin % 1440) / 60);
+    const upM = upMin % 60;
     return [
       `${vendor === 'huawei' ? 'Huawei VRP' : 'H3C Comware'} Software, Version ${vendor === 'huawei' ? 'V200R010C00SPC600' : '7.1.064, Release 0633P18'}`,
-      `NetLab simulated uptime is 0 week, 0 day, 0 hour, 12 minutes`,
+      `NetLab simulated uptime is ${upW} week, ${upD} day, ${upH} hour, ${upM} minutes`,
       `Model: ${spec.model}`,
       `CPU: simulated 1000MHz single-core`,
       `Memory: simulated 512M bytes`,
@@ -816,10 +821,15 @@ function executePcCommand(
       lines: [`SSID 已设置为 ${ssid}，将自动关联射频范围内广播该 SSID 的 AP。`],
     };
   }
-  if (device.type === 'sta' && cmd === 'ipconfig' && (tokens[1] || '').toLowerCase() === 'dhcp') {
+  if ((device.type === 'sta' || device.type === 'pc') && cmd === 'ipconfig' && (tokens[1] || '').toLowerCase() === 'dhcp') {
     const nextTopo = cloneTopology(topology);
     nextTopo.devices[device.id].dhcpClient = true;
     nextTopo.devices[device.id].pcConfig = { ip: '', mask: '255.255.255.0', gateway: '' };
+    const ethDhcp = nextTopo.devices[device.id].interfaces[device.type === 'sta' ? 'Wlan0' : 'Eth0'];
+    if (ethDhcp) {
+      ethDhcp.ip = undefined;
+      ethDhcp.mask = undefined;
+    }
     return {
       topology: nextTopo,
       session,
@@ -864,6 +874,12 @@ function executePcCommand(
     const nextTopo = cloneTopology(topology);
     nextTopo.devices[device.id].pcConfig = { ip, mask, gateway: gw };
     if (device.type === 'sta') nextTopo.devices[device.id].dhcpClient = false;
+    // keep the interface store in sync so panel / canvas never show a stale address
+    const ethStatic = nextTopo.devices[device.id].interfaces[device.type === 'sta' ? 'Wlan0' : 'Eth0'];
+    if (ethStatic) {
+      ethStatic.ip = ip;
+      ethStatic.mask = mask;
+    }
     return {
       topology: nextTopo,
       session,

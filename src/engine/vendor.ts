@@ -143,6 +143,9 @@ export function getModelSpec(type: DeviceType, model?: string): DeviceModelSpec 
   );
 }
 
+/** Session load time: uptime reference for devices already running when the project loaded. */
+export const SESSION_START = Date.now();
+
 /** HCL-style interface label on canvas, e.g. GE0/0/1 -> GE_0/1 */
 export function formatHclIfLabel(canonical: string): string {
   if (canonical.startsWith('GE0/0/')) {

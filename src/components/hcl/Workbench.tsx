@@ -44,7 +44,7 @@ import {
 import { computeNetworkState } from '../../engine/network';
 import { createInitialSession, executeCliCommand, getCliPrompt } from '../../engine/cli';
 import { createDevice, formatIfShort, getHclDeviceName, getModelSpec } from '../../engine/vendor';
-import { LabDefinition, LabPack, SANDBOX_PRESETS } from '../../data/labs';
+import { LabDefinition, LabPack, LabPackId, SANDBOX_PRESETS } from '../../data/labs';
 import { HclCanvas, Viewport } from './Canvas';
 import { HclDeviceTile } from './icons';
 import { TerminalWindow, TerminalLogEntry, TerminalWindowState } from './TerminalWindow';
@@ -77,8 +77,8 @@ interface Props {
   // lab-only
   labs?: LabDefinition[];
   labPacks?: LabPack[];
-  activePackId?: 'basic' | 'dengfm';
-  onSelectPack?: (id: 'basic' | 'dengfm') => void;
+  activePackId?: LabPackId;
+  onSelectPack?: (id: LabPackId) => void;
   activeLab?: LabDefinition;
   passedLabIds?: Set<string>;
   onSelectLab?: (id: string) => void;
@@ -474,6 +474,15 @@ export const Workbench: React.FC<Props> = ({
   const deleteSelection = () => {
     const ids = Array.from(selectedIds);
     if (!ids.length && !selectedLinkId && !selectedAnnotationId) return;
+    const linkCount = topology.links.filter(
+      (l) => l.id === selectedLinkId || ids.includes(l.fromDeviceId) || ids.includes(l.toDeviceId),
+    ).length;
+    const parts = [
+      ids.length ? `${ids.length} 台设备` : '',
+      linkCount ? `${linkCount} 条连线` : '',
+      selectedAnnotationId ? '1 个注释' : '',
+    ].filter(Boolean).join('、');
+    if (!window.confirm(`删除${parts}？可用撤销恢复。`)) return;
     commit((prev) => {
       const nextDevs = { ...prev.devices };
       ids.forEach((i) => delete nextDevs[i]);
@@ -572,7 +581,11 @@ export const Workbench: React.FC<Props> = ({
       const iface = d?.interfaces[ifName];
       if (!d || !iface) return prev;
       const nextIf = { ...iface, ip: ip || undefined, mask: ip ? mask : undefined };
-      return { ...prev, devices: { ...prev.devices, [id]: { ...d, interfaces: { ...d.interfaces, [ifName]: nextIf } } } };
+      const nextDev = { ...d, interfaces: { ...d.interfaces, [ifName]: nextIf } };
+      if (d.type === 'pc' && ifName === 'Eth0') {
+        nextDev.pcConfig = { ip: ip || '', mask: ip ? mask : '', gateway: d.pcConfig?.gateway || '' };
+      }
+      return { ...prev, devices: { ...prev.devices, [id]: nextDev } };
     });
     showToast(`${topology.devices[id]?.name} ${ifName} 地址已应用`);
   };
@@ -601,7 +614,11 @@ export const Workbench: React.FC<Props> = ({
     commit((prev) => {
       const d = prev.devices[id];
       if (!d) return prev;
-      return { ...prev, devices: { ...prev.devices, [id]: { ...d, pcConfig: { ip, mask, gateway } } } };
+      const eth = d.interfaces['Eth0'];
+      const interfaces = eth
+        ? { ...d.interfaces, Eth0: { ...eth, ip: ip || undefined, mask: ip ? mask : undefined } }
+        : d.interfaces;
+      return { ...prev, devices: { ...prev.devices, [id]: { ...d, pcConfig: { ip, mask, gateway }, interfaces } } };
     });
     showToast(`${topology.devices[id]?.name} 地址配置已应用`);
   };
@@ -660,7 +677,7 @@ export const Workbench: React.FC<Props> = ({
       onTopologyChange((prev) => {
         const d = prev.devices[id];
         if (!d) return prev;
-        return { ...prev, devices: { ...prev.devices, [id]: { ...d, running: true } } };
+        return { ...prev, devices: { ...prev.devices, [id]: { ...d, running: true, bootedAt: Date.now() } } };
       });
       setBootingIds((prev) => {
         const next = new Set(prev);
@@ -674,7 +691,7 @@ export const Workbench: React.FC<Props> = ({
     onTopologyChange((prev) => {
       const d = prev.devices[id];
       if (!d) return prev;
-      return { ...prev, devices: { ...prev.devices, [id]: { ...d, running: false } } };
+      return { ...prev, devices: { ...prev.devices, [id]: { ...d, running: false, bootedAt: undefined } } };
     });
   };
 
@@ -815,7 +832,23 @@ export const Workbench: React.FC<Props> = ({
   const addDevice = (type: DeviceType, model: string | null, x: number, y: number) => {
     const id = nextId(type);
     const name = sandbox ? uniqueName(type, model) : getHclDeviceName(type, 1, model ?? undefined);
-    const dev = createDevice(id, type, name, Math.round(x), Math.round(y), model ?? undefined);
+    let px = Math.round(x);
+    let py = Math.round(y);
+    // nudge the drop point off existing devices and links so new tiles never bury them
+    const overlaps = (ox: number, oy: number) =>
+      Object.values(topology.devices).some((d) => Math.abs(d.x - ox) < 76 && Math.abs(d.y - oy) < 64) ||
+      topology.links.some((l) => {
+        const a = topology.devices[l.fromDeviceId];
+        const b = topology.devices[l.toDeviceId];
+        if (!a || !b) return false;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len2 = dx * dx + dy * dy || 1;
+        const t = Math.max(0, Math.min(1, ((ox - a.x) * dx + (oy - a.y) * dy) / len2));
+        return Math.hypot(ox - (a.x + dx * t), oy - (a.y + dy * t)) < 26;
+      });
+    for (let i = 0; i < 8 && overlaps(px, py); i++) py += 72;
+    const dev = createDevice(id, type, name, px, py, model ?? undefined);
     dev.running = false;
     commit((prev) => ({ ...prev, devices: { ...prev.devices, [id]: dev } }));
     setSelectedIds(new Set([id]));
@@ -841,6 +874,9 @@ export const Workbench: React.FC<Props> = ({
   };
 
   const deleteDevice = (id: string) => {
+    const dev = topology.devices[id];
+    const linkCount = topology.links.filter((l) => l.fromDeviceId === id || l.toDeviceId === id).length;
+    if (!window.confirm(`删除设备 ${dev?.name ?? id}${linkCount ? ` 及其 ${linkCount} 条连线` : ''}？可用撤销恢复。`)) return;
     commit((prev) => {
       const nextDevs = { ...prev.devices };
       delete nextDevs[id];
@@ -860,6 +896,10 @@ export const Workbench: React.FC<Props> = ({
   };
 
   const deleteLink = (id: string) => {
+    const l = topology.links.find((x) => x.id === id);
+    const a = l && topology.devices[l.fromDeviceId];
+    const b = l && topology.devices[l.toDeviceId];
+    if (!window.confirm(`删除连线 ${a?.name ?? '?'} ↔ ${b?.name ?? '?'}？可用撤销恢复。`)) return;
     commit((prev) => ({ ...prev, links: prev.links.filter((l) => l.id !== id) }));
     setSelectedLinkId((cur) => (cur === id ? null : cur));
     showToast('已删除连线');

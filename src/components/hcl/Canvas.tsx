@@ -263,6 +263,24 @@ export const HclCanvas: React.FC<Props> = ({
 
   const sourceDev = pendingSource ? topology.devices[pendingSource.deviceId] : null;
 
+  // parallel links between the same device pair get a perpendicular spread so
+  // their lines and interface labels do not stack on top of each other
+  const pairSeq = new Map<string, { idx: number; count: number }>();
+  {
+    const counts = new Map<string, number>();
+    const seen = new Map<string, number>();
+    topology.links.forEach((l) => {
+      const k = [l.fromDeviceId, l.toDeviceId].sort().join('|');
+      counts.set(k, (counts.get(k) || 0) + 1);
+    });
+    topology.links.forEach((l) => {
+      const k = [l.fromDeviceId, l.toDeviceId].sort().join('|');
+      const idx = seen.get(k) || 0;
+      seen.set(k, idx + 1);
+      pairSeq.set(l.id, { idx, count: counts.get(k) || 1 });
+    });
+  }
+
   const gridSize = 24 * viewport.scale;
 
   return (
@@ -316,26 +334,39 @@ export const HclCanvas: React.FC<Props> = ({
             const len = Math.hypot(dx, dy) || 1;
             const nx = -dy / len;
             const ny = dx / len;
-            const labelA = { x: a.x + dx * 0.24 + nx * 10, y: a.y + dy * 0.24 + ny * 10 };
-            const labelB = { x: a.x + dx * 0.76 + nx * 10, y: a.y + dy * 0.76 + ny * 10 };
+            const seq = pairSeq.get(link.id) || { idx: 0, count: 1 };
+            const spread = (seq.idx - (seq.count - 1) / 2) * 18;
+            const cx = (a.x + b.x) / 2 + nx * spread * 2;
+            const cy = (a.y + b.y) / 2 + ny * spread * 2;
+            const pathD = spread === 0 ? `M ${a.x} ${a.y} L ${b.x} ${b.y}` : `M ${a.x} ${a.y} Q ${cx} ${cy} ${b.x} ${b.y}`;
+            const qPoint = (t: number) => ({
+              x: (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * cx + t * t * b.x,
+              y: (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * cy + t * t * b.y,
+            });
+            const pa = qPoint(0.24);
+            const pb = qPoint(0.76);
+            const labelA = { x: pa.x + nx * 10, y: pa.y + ny * 10 };
+            const labelB = { x: pb.x + nx * 10, y: pb.y + ny * 10 };
             const flashing = flashLinkIds.has(link.id);
             const selected = link.id === selectedLinkId;
             return (
               <g key={link.id}>
                 {selected && (
-                  <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#1e88e5" strokeWidth={6} strokeOpacity={0.35} />
+                  <path d={pathD} fill="none" stroke="#1e88e5" strokeWidth={6} strokeOpacity={0.35} />
                 )}
-                <line
-                  x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+                <path
+                  d={pathD}
+                  fill="none"
                   stroke={selected ? '#1e88e5' : color}
                   strokeWidth={2.2}
                   className={flashing ? 'hcl-link-flash' : undefined}
                 />
-                {/* fat invisible hit area for click-select / right-click */}
-                <line
-                  x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+                {/* fat invisible hit area for click-select / right-click, screen-width aware */}
+                <path
+                  d={pathD}
+                  fill="none"
                   stroke="transparent"
-                  strokeWidth={14}
+                  strokeWidth={Math.max(14, 12 / viewport.scale)}
                   style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
                   onPointerDown={(e) => {
                     if (e.button !== 0) return;

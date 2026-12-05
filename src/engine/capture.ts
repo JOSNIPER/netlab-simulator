@@ -209,7 +209,7 @@ export const buildPingPackets = (
     const peerIf = link ? (link.fromDeviceId === h.deviceId ? link.toIf : link.fromIf) : (h.inIf || h.outIf || 'eth0');
     const srcMac = macFor(h.deviceId, (isReq ? h.outIf : h.inIf) || h.outIf || h.inIf || 'eth0');
     const dstMac = macFor(peerId, peerIf);
-    const ttl = isReq ? 64 : 64 - Math.floor(i / 2);
+    const ttl = isReq ? res.reqTtl ?? 64 : res.ttl ?? 64;
     const icmp = icmpBytes(isReq ? 8 : 0, 0x0001, Math.floor(i / 2) + 1);
     const ip = ipv4Header(1, ttl, isReq ? res.sourceIp : res.targetIp, isReq ? res.targetIp : res.sourceIp, icmp.length);
     const bytes = new Uint8Array([...ethHeader(srcMac, dstMac, 0x0800), ...ip, ...icmp]);

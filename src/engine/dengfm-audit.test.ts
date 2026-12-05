@@ -6,7 +6,7 @@ import { executeCliCommand, createInitialSession } from './cli';
 import type { Topology } from './types';
 
 const raw = JSON.parse(
-  readFileSync('C:/Users/Administrator/AppData/Local/Temp/dengfm_cmds.json', 'utf-8')
+  readFileSync(new URL('../../docs/dengfm-cmds.json', import.meta.url), 'utf-8')
 ) as Record<string, { url: string; promptLines: string[] }>;
 
 // H3CNE-RS+ 范围
@@ -123,7 +123,7 @@ describe('dengfm coverage audit', () => {
       }
       report[title] = rows;
     }
-    writeFileSync('D:/xiangmu/1127new/docs/dengfm-audit-raw.json', JSON.stringify(report, null, 1), 'utf-8');
+    writeFileSync(new URL('../../docs/dengfm-audit-raw.json', import.meta.url), JSON.stringify(report, null, 1), 'utf-8');
 
     const lines: string[] = ['# 邓方鸣 H3CNE-RS+ 实验 × NetLab 命令适配核对', ''];
     let total = 0, ok = 0;
@@ -139,7 +139,7 @@ describe('dengfm coverage audit', () => {
       lines.push('');
     }
     lines.push(`总计：${ok}/${total}`);
-    writeFileSync('D:/xiangmu/1127new/docs/dengfm-audit.md', lines.join('\n'), 'utf-8');
+    writeFileSync(new URL('../../docs/dengfm-audit.md', import.meta.url), lines.join('\n'), 'utf-8');
     console.log(`audit done: ${ok}/${total}`);
   });
 });

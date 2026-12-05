@@ -188,6 +188,8 @@ export interface Device {
   y: number;
   /** HCL-style power state. undefined = running (backward compat with labs). false = stopped. */
   running?: boolean;
+  /** Epoch ms when the device finished booting; drives simulated uptime. */
+  bootedAt?: number;
   interfaces: Record<string, InterfaceConfig>;
   vlans: Record<number, { id: number; name?: string }>;
   staticRoutes: StaticRoute[];
@@ -324,6 +326,10 @@ export interface PingResult {
   targetIp: string;
   rttMs: number;
   hops: HopTrace[];
+  /** TTL of the echo reply as printed in CLI (platform base minus hops). */
+  ttl?: number;
+  /** TTL of the echo request leaving the source. */
+  reqTtl?: number;
   summaryReason: string;
   beginnerTip: string;
   cliLines: string[];

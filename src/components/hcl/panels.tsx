@@ -206,20 +206,39 @@ export const LabPanel: React.FC<{
           >
             <span className="flex items-center gap-1.5">
               {showHints ? <ChevronDown className="w-3.5 h-3.5 text-[#8a9199]" /> : <ChevronRight className="w-3.5 h-3.5 text-[#8a9199]" />}
-              命令引导（{vendor === 'huawei' ? '华为 VRP' : '华三 Comware'}）
+              分步实验指导（华三 Comware）
             </span>
             <span className="text-[10.5px] text-[#8a9199]">{showHints ? '收起' : '展开'}</span>
           </button>
           {showHints && (
-            <div className="px-2.5 pb-2.5 pt-1.5 space-y-2 border-t border-[#eef0f2]">
-              {lab.hints.map((step, i) => (
-                <div key={i}>
-                  <div className="text-[11.5px] text-[#1e88e5] mb-1">{step.title}</div>
-                  <pre className="p-2 rounded bg-[#f5f6f8] border border-[#e4e7ea] font-mono text-[11px] text-[#3c4043] overflow-x-auto leading-relaxed whitespace-pre-wrap">
-                    {getVendorHintLines(step, vendor).join('\n')}
-                  </pre>
-                </div>
-              ))}
+            <div className="px-2.5 pb-2.5 pt-1.5 space-y-2.5 border-t border-[#eef0f2]">
+              {lab.hints.map((step, i) => {
+                const lines = getVendorHintLines(step, vendor);
+                const cleanCmds = lines
+                  .map((l) => l.replace(/\s*#.*$/, '').trim())
+                  .filter(Boolean)
+                  .join('\n');
+                return (
+                  <div key={i}>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="text-[11.5px] font-medium text-[#1565c0]">{step.title}</span>
+                      {cleanCmds && (
+                        <button
+                          type="button"
+                          onClick={() => navigator.clipboard?.writeText(cleanCmds)}
+                          className="shrink-0 px-1.5 py-0.5 rounded border border-[#dfe3e7] bg-white hover:bg-[#f2f4f6] text-[10px] text-[#5a6067] cursor-pointer"
+                          title="复制本步纯净命令（不含注释）"
+                        >
+                          复制命令
+                        </button>
+                      )}
+                    </div>
+                    <pre className="p-2 rounded bg-[#f5f6f8] border border-[#e4e7ea] font-mono text-[11px] text-[#3c4043] overflow-x-auto leading-relaxed whitespace-pre-wrap">
+                      {lines.join('\n')}
+                    </pre>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -288,28 +307,30 @@ const IfRow: React.FC<{
         </div>
       )}
       {(iface.kind !== 'physical' || iface.linkMode === 'route') && (
-        <div className="mt-1 flex items-center gap-1">
+        <div className="mt-1 flex flex-col gap-1">
           <input
             value={ip}
             onChange={(e) => setIp(e.target.value)}
             placeholder="IP 地址"
-            className="w-[104px] px-1 py-[2px] rounded border border-[#dfe3e7] font-mono text-[11px] text-[#3c4043] focus:border-[#1e88e5] outline-none"
+            className="w-full px-1 py-[2px] rounded border border-[#dfe3e7] font-mono text-[11px] text-[#3c4043] focus:border-[#1e88e5] outline-none"
             spellCheck={false}
           />
-          <input
-            value={mask}
-            onChange={(e) => setMask(e.target.value)}
-            placeholder="掩码"
-            className="flex-1 min-w-0 px-1 py-[2px] rounded border border-[#dfe3e7] font-mono text-[11px] text-[#3c4043] focus:border-[#1e88e5] outline-none"
-            spellCheck={false}
-          />
-          <button
-            className={`px-1.5 py-[2px] rounded text-[10.5px] ${dirty ? 'bg-[#1e88e5] text-white hover:bg-[#1876cc]' : 'bg-[#f0f2f4] text-[#b3b9bf] cursor-default'}`}
-            disabled={!dirty}
-            onClick={() => onApply(ip.trim(), mask.trim())}
-          >
-            应用
-          </button>
+          <div className="flex items-center gap-1">
+            <input
+              value={mask}
+              onChange={(e) => setMask(e.target.value)}
+              placeholder="掩码"
+              className="flex-1 min-w-0 px-1 py-[2px] rounded border border-[#dfe3e7] font-mono text-[11px] text-[#3c4043] focus:border-[#1e88e5] outline-none"
+              spellCheck={false}
+            />
+            <button
+              className={`px-1.5 py-[2px] rounded text-[10.5px] ${dirty ? 'bg-[#1e88e5] text-white hover:bg-[#1876cc]' : 'bg-[#f0f2f4] text-[#b3b9bf] cursor-default'}`}
+              disabled={!dirty}
+              onClick={() => onApply(ip.trim(), mask.trim())}
+            >
+              应用
+            </button>
+          </div>
         </div>
       )}
       {iface.natOutboundAcl != null && (
@@ -362,9 +383,9 @@ export const DeviceInspector: React.FC<{
     <div className="h-full overflow-y-auto bg-white text-[12px] select-text">
       <InspectSection title="基本信息">
         <div className="space-y-1 text-[11.5px]">
-          <div className="flex justify-between"><span className="text-[#8a9199]">名称</span><span className="text-[#3c4043] font-medium">{device.name}</span></div>
-          <div className="flex justify-between"><span className="text-[#8a9199]">型号</span><span className="font-mono text-[#3c4043]">{device.model || MODEL_OF[device.type]}</span></div>
-          <div className="flex justify-between"><span className="text-[#8a9199]">平台</span><span className="text-[#3c4043]">{vendor === 'huawei' ? '华为 VRP' : '华三 Comware'}</span></div>
+          <div className="flex justify-between gap-2"><span className="text-[#8a9199] shrink-0">名称</span><span className="text-[#3c4043] font-medium min-w-0 text-right break-all">{device.name}</span></div>
+          <div className="flex justify-between gap-2"><span className="text-[#8a9199] shrink-0">型号</span><span className="font-mono text-[#3c4043] min-w-0 text-right break-all">{device.model || MODEL_OF[device.type]}</span></div>
+          <div className="flex justify-between gap-2"><span className="text-[#8a9199] shrink-0">平台</span><span className="text-[#3c4043] min-w-0 text-right break-all">{vendor === 'huawei' ? '华为 VRP' : '华三 Comware'}</span></div>
           <div className="flex justify-between items-center">
             <span className="text-[#8a9199]">状态</span>
             <span className="flex items-center gap-1.5">
@@ -415,16 +436,28 @@ export const DeviceInspector: React.FC<{
       )}
 
       <InspectSection title={`接口配置（${ifaces.length}）`}>
-        {ifaces.map((iface) => (
-          <IfRow
-            key={iface.name}
-            iface={iface}
-            up={Boolean(state.interfaceUp[device.id]?.[iface.name])}
-            vendor={vendor}
-            onApply={(ip, mask) => onSetIfIp(device.id, iface.name, ip, mask)}
-            onToggleAdmin={() => onToggleIfAdmin(device.id, iface.name)}
-          />
-        ))}
+        {ifaces.map((iface) => {
+          // PC Eth0 has a single source of truth: pcConfig / DHCP lease, mirrored to the iface store
+          const isPcEth = device.type === 'pc' && iface.name === 'Eth0';
+          const lease = state.dhcpLeases[device.id];
+          const shown = isPcEth
+            ? { ...iface, ip: lease?.ip || device.pcConfig?.ip || iface.ip, mask: lease?.mask || device.pcConfig?.mask || iface.mask }
+            : iface;
+          return (
+            <IfRow
+              key={iface.name}
+              iface={shown}
+              up={Boolean(state.interfaceUp[device.id]?.[iface.name])}
+              vendor={vendor}
+              onApply={(ip, mask) =>
+                isPcEth
+                  ? onSetPcConfig(device.id, ip, mask, device.pcConfig?.gateway || '')
+                  : onSetIfIp(device.id, iface.name, ip, mask)
+              }
+              onToggleAdmin={() => onToggleIfAdmin(device.id, iface.name)}
+            />
+          );
+        })}
       </InspectSection>
 
       {routes.length > 0 && (
@@ -669,7 +702,7 @@ export const CapturePanel: React.FC<{
         )}
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto hcl-terminal-scroll">
-        <table className="w-full border-collapse text-[11.5px]">
+        <table className="w-full table-fixed border-collapse text-[11.5px]">
           <thead className="sticky top-0 bg-[#f5f6f8] text-[#5a6067]">
             <tr>
               <th className="text-left px-2 py-1 border-b border-[#e4e7ea] font-medium w-8">No.</th>
@@ -681,18 +714,18 @@ export const CapturePanel: React.FC<{
             </tr>
           </thead>
           <tbody className="font-mono">
-            {packets.map((p) => (
+            {packets.map((p, rowIdx) => (
               <tr
                 key={p.id}
                 className={`cursor-pointer ${p.id === selectedId ? 'bg-[#dbeafe]' : 'hover:bg-[#f2f4f6]'} ${p.proto === 'ARP' ? 'text-[#8a6d1a]' : p.proto === 'DHCP' ? 'text-[#1565c0]' : 'text-[#3c4043]'}`}
                 onClick={() => onSelect(p.id)}
               >
-                <td className="px-2 py-[3px] border-b border-[#f0f2f4]">{p.id}</td>
+                <td className="px-2 py-[3px] border-b border-[#f0f2f4]">{rowIdx + 1}</td>
                 <td className="px-2 py-[3px] border-b border-[#f0f2f4]">{(p.timeMs / 1000).toFixed(4)}</td>
-                <td className="px-2 py-[3px] border-b border-[#f0f2f4]">{p.srcIp || p.srcMac}</td>
-                <td className="px-2 py-[3px] border-b border-[#f0f2f4]">{p.dstIp || p.dstMac}</td>
+                <td className="px-2 py-[3px] border-b border-[#f0f2f4] truncate" title={p.srcIp || p.srcMac}>{p.srcIp || p.srcMac}</td>
+                <td className="px-2 py-[3px] border-b border-[#f0f2f4] truncate" title={p.dstIp || p.dstMac}>{p.dstIp || p.dstMac}</td>
                 <td className="px-2 py-[3px] border-b border-[#f0f2f4]">{p.proto}</td>
-                <td className="px-2 py-[3px] border-b border-[#f0f2f4] font-sans">{p.info}</td>
+                <td className="px-2 py-[3px] border-b border-[#f0f2f4] font-sans truncate" title={p.info}>{p.info}</td>
               </tr>
             ))}
             {packets.length === 0 && (

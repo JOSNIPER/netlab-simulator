@@ -1,0 +1,312 @@
+{
+ "H3C配置管理实验": {
+  "url": "http://www.dengfm.com/15217173546931.html",
+  "promptLines": [
+   "[R1]save",
+   "[R1]ftp server enable",
+   "[R1]local-user wangdaye class manage",
+   "[R1-luser-manage-wangdaye]password simple 123456",
+   "[R1-luser-manage-wangdaye]authorization-attribute user-role level-15",
+   "[R1-luser-manage-wangdaye]service-type ftp",
+   "<R1>reset saved-configuration",
+   "<R1>reboot",
+   "<H3C>display current-configuration",
+   "<H3C>startup saved-configuration startup.cfg",
+   "<R1>display cu",
+   "<R1>display current-configuration"
+  ]
+ },
+ "Telnet配置实验": {
+  "url": "http://www.dengfm.com/15217173547053.html",
+  "promptLines": [
+   "[R1]telnet server enable",
+   "[R1]local-user wangdaye class manage",
+   "[R1-luser-manage-wangdaye]password simple 123456",
+   "[R1-luser-manage-wangdaye]service-type telnet",
+   "[R1-luser-manage-wangdaye]authorization-attribute user-role level-15",
+   "[R1]user-interface vty 0 4",
+   "[R1-line-vty0-4]authentication-mode scheme",
+   "[R1-line-vty0-4]user-role level-15"
+  ]
+ },
+ "Vlan和Trunk实验": {
+  "url": "http://www.dengfm.com/15217173547098.html",
+  "promptLines": [
+   "[SW1]vlan 10",
+   "[SW1-vlan10]vlan 20",
+   "[SW2]vlan 10",
+   "[SW2-vlan10]vlan 20",
+   "[SW1]vlan 10",
+   "[SW1-vlan10]port g1/0/1",
+   "[SW1-vlan10]vlan 20",
+   "[SW1-vlan20]port g1/0/2",
+   "[SW2]vlan 10",
+   "[SW2-vlan10]port g1/0/1",
+   "[SW2-vlan10]vlan 20",
+   "[SW2-vlan20]port g1/0/2",
+   "[SW1]interface g1/0/3",
+   "[SW1-GigabitEthernet1/0/3]port link-type trunk",
+   "[SW1-GigabitEthernet1/0/3]port trunk permit vlan 10 20",
+   "[SW2]interface g1/0/3",
+   "[SW2-GigabitEthernet1/0/3]port link-type trunk",
+   "[SW2-GigabitEthernet1/0/3]port trunk permit vlan 10 20",
+   "<H3C>ping 192.168.1.2",
+   "<H3C>ping 192.168.1.3",
+   "<H3C>ping 192.168.1.4"
+  ]
+ },
+ "STP实验": {
+  "url": "http://www.dengfm.com/15217173547010.html",
+  "promptLines": [
+   "[SW1]display stp",
+   "[SW4]display stp brief",
+   "[SW4]stp priority 4096",
+   "[SW4]%Mar 21 20:50:27:109 2018 SW4 STP/6/STP_DETECTED_TC: Instance 0's port GigabitEthernet1/0/2 detected a topology change.",
+   "[SW4]display stp",
+   "[SW2]interface g1/0/2",
+   "[SW2-GigabitEthernet1/0/2]stp cost 1000",
+   "[SW2-GigabitEthernet1/0/2]%Mar 21 22:16:05:399 2018 SW2 STP/6/STP_NOTIFIED_TC: Instance 0's port GigabitEthernet1/0/1 was notified a topology change.",
+   "[SW2]display stp brief",
+   "[SW4]interface g1/0/3",
+   "[SW4-GigabitEthernet1/0/3]stp edged-port",
+   "[SW4]interface g1/0/4",
+   "[SW4-GigabitEthernet1/0/4]stp edged-port"
+  ]
+ },
+ "交换机端口安全实验": {
+  "url": "http://www.dengfm.com/15217173546729.html",
+  "promptLines": [
+   "[SW1]dot1x",
+   "[SW1]interface g1/0/1",
+   "[SW1-GigabitEthernet1/0/1]dot1x",
+   "[SW1]interface g1/0/2",
+   "[SW1-GigabitEthernet1/0/2]dot1x",
+   "[SW1]interface g1/0/3",
+   "[SW1-GigabitEthernet1/0/3]dot1x",
+   "[SW1]local-user wangdaye class network",
+   "[SW1-luser-network-wangdaye]password simple 123456",
+   "[SW1-luser-network-wangdaye]service-type lan-access",
+   "[SW1]port-isolate group 1",
+   "[SW1]interface g1/0/1",
+   "[SW1-GigabitEthernet1/0/1]port-isolate enable group 1",
+   "[SW1]interface g1/0/2",
+   "[SW1-GigabitEthernet1/0/2]port-isolate enable group 1",
+   "[SW1]interface g1/0/3",
+   "[SW1-GigabitEthernet1/0/3]port-isolate enable group 1"
+  ]
+ },
+ "链路聚合实验": {
+  "url": "http://www.dengfm.com/15217173546771.html",
+  "promptLines": [
+   "[SW1]interface Bridge-Aggregation 1",
+   "[SW1]interface g1/0/1",
+   "[SW1-GigabitEthernet1/0/1]port link-aggregation group 1",
+   "[SW1]interface g1/0/2",
+   "[SW1-GigabitEthernet1/0/2]port link-aggregation group 1",
+   "[SW1]display link-aggregation verbose",
+   "[SW1]interface Bridge-Aggregation 1",
+   "[SW1-Bridge-Aggregation1]port link-type trunk",
+   "[SW1-Bridge-Aggregation1]port trunk permit vlan all",
+   "[SW1]interface g1/0/1",
+   "[SW1-GigabitEthernet1/0/1]shutdown",
+   "<H3C>ping 192.168.1.2"
+  ]
+ },
+ "DHCP实验": {
+  "url": "http://www.dengfm.com/15217173546852.html",
+  "promptLines": [
+   "[R1]dhcp enable",
+   "[R1]dhcp server ip-pool 1",
+   "[R1-dhcp-pool-1]network 192.168.1.0 mask 255.255.255.0",
+   "[R1-dhcp-pool-1]gateway-list 192.168.1.254",
+   "[R1-dhcp-pool-1]dns-list 202.103.24.68 202.103.0.117",
+   "[R1]dhcp server forbidden-ip 192.168.1.10 192.168.1.20"
+  ]
+ },
+ "DHCP中继实验": {
+  "url": "http://www.dengfm.com/15217173546890.html",
+  "promptLines": [
+   "[R1]dhcp enable",
+   "[R1]dhcp server ip-pool 1",
+   "[R1-dhcp-pool-1]network 192.168.2.0 mask 255.255.255.0",
+   "[R1-dhcp-pool-1]gateway-list 192.168.2.254",
+   "[R1-dhcp-pool-1]dns-list 202.103.24.68 202.103.0.117",
+   "[R2]dhcp enable",
+   "[R2]interface g0/1",
+   "[R2-GigabitEthernet0/1]dhcp select relay",
+   "[R2-GigabitEthernet0/1]dhcp relay server-address 192.168.1.1",
+   "[R1]ip route-static 0.0.0.0 0 192.168.1.2",
+   "<H3C>ping 192.168.1.1"
+  ]
+ },
+ "单臂路由实验": {
+  "url": "http://www.dengfm.com/15218913624002.html",
+  "promptLines": [
+   "[SW2]vlan 10",
+   "[SW2-vlan10]port g1/0/1",
+   "[SW2-vlan10]vlan 20",
+   "[SW2-vlan20]port g1/0/2",
+   "[SW2]interface g1/0/3",
+   "[SW2-GigabitEthernet1/0/3]port link-type trunk",
+   "[SW2-GigabitEthernet1/0/3]port trunk permit vlan 10 20",
+   "[R1]interface g0/0.1",
+   "[R1-GigabitEthernet0/0.1]vlan-type dot1q vid 10",
+   "[R1-GigabitEthernet0/0.1]ip address 192.168.1.254 24",
+   "[R1]interface g0/0.2",
+   "[R1-GigabitEthernet0/0.2]vlan-type dot1q vid 20",
+   "[R1-GigabitEthernet0/0.2]ip address 192.168.2.254 24",
+   "[R1]display ip routing-table",
+   "<H3C>ping 192.168.2.1"
+  ]
+ },
+ "三层交换实验": {
+  "url": "http://www.dengfm.com/15218938239693.html",
+  "promptLines": [
+   "[SW1]vlan 10",
+   "[SW1-vlan10]port g1/0/1",
+   "[SW1-vlan10]vlan 20",
+   "[SW1-vlan20]port g1/0/2",
+   "[SW1]interface Vlan-interface 10",
+   "[SW1-Vlan-interface10]ip address 192.168.1.254 24",
+   "[SW1]interface Vlan-interface 20",
+   "[SW1-Vlan-interface20]ip address 192.168.2.254 24",
+   "[SW1]display ip routing-table",
+   "<H3C>ping 192.168.2.1"
+  ]
+ },
+ "静态路由实验": {
+  "url": "http://www.dengfm.com/15218954034420.html",
+  "promptLines": [
+   "[R1]ip route-static 192.168.2.0 24 10.2.2.2",
+   "[R2]ip route-static 192.168.2.0 24 10.3.3.3",
+   "[R3]ip route-static 192.168.1.0 24 10.4.4.4",
+   "[R4]ip route-static 192.168.1.0 24 10.1.1.1",
+   "[R1]ip route-static 192.168.3.0 24 10.1.1.4",
+   "[R4]ip route-static 192.168.3.0 24 10.5.5.5",
+   "[R4]ip route-static 192.168.3.0 24 10.6.6.5",
+   "[R3]ip route-static 192.168.3.0 24 10.4.4.4",
+   "[R5]ip route-static 0.0.0.0 0 10.5.5.4",
+   "[R5]ip route-static 0.0.0.0 0 10.6.6.4",
+   "[R4]ip route-static 192.168.2.0 24 10.4.4.3"
+  ]
+ },
+ "RIP实验": {
+  "url": "http://www.dengfm.com/15223252294186.html",
+  "promptLines": [
+   "[R1]rip 1",
+   "[R1-rip-1]version 2",
+   "[R1-rip-1]undo summary",
+   "[R1-rip-1]network 172.16.0.0",
+   "[R1-rip-1]network 192.168.1.0",
+   "[R2]rip 1",
+   "[R2-rip-1]version 2",
+   "[R2-rip-1]undo summary",
+   "[R2-rip-1]network 192.168.1.0",
+   "[R2-rip-1]network 192.168.2.0",
+   "[R3]rip 1",
+   "[R3-rip-1]version 2",
+   "[R3-rip-1]undo summary",
+   "[R3-rip-1]network 172.16.0.0",
+   "[R3-rip-1]network 192.168.2.0",
+   "[R1-GigabitEthernet0/0]rip summary-address 172.16.0.0 23",
+   "[R3-GigabitEthernet0/0]rip summary-address 172.16.2.0 23",
+   "[R2]display ip routing-table",
+   "[R1-rip-1]silent-interface g0/1",
+   "[R1-rip-1]silent-interface g0/2",
+   "[R3-rip-1]silent-interface g0/1",
+   "[R3-rip-1]silent-interface g0/2",
+   "[R1-GigabitEthernet0/0]rip authentication-mode simple plain runtime",
+   "[R2-GigabitEthernet0/0]rip authentication-mode simple plain runtime"
+  ]
+ },
+ "OSPF实验": {
+  "url": "http://www.dengfm.com/15223948387054.html",
+  "promptLines": [
+   "[R1]ospf 1 router-id 1.1.1.1",
+   "[R1-ospf-1]area 0",
+   "[R1-ospf-1-area-0.0.0.0]network 1.1.1.1 0.0.0.0",
+   "[R1-ospf-1-area-0.0.0.0]network 100.1.1.0 0.0.0.255",
+   "[R1-ospf-1-area-0.0.0.0]area 1",
+   "[R1-ospf-1-area-0.0.0.1]network 100.3.3.0 0.0.0.255",
+   "[R2]ospf 1 router-id 2.2.2.2",
+   "[R2-ospf-1]area 0",
+   "[R2-ospf-1-area-0.0.0.0]network 2.2.2.2 0.0.0.0",
+   "[R2-ospf-1-area-0.0.0.0]network 100.1.1.0 0.0.0.255",
+   "[R2-ospf-1-area-0.0.0.0]network 100.2.2.0 0.0.0.255",
+   "[R3]ospf 1 router-id 3.3.3.3",
+   "[R3-ospf-1]area 0",
+   "[R3-ospf-1-area-0.0.0.0]network 3.3.3.3 0.0.0.0",
+   "[R3-ospf-1-area-0.0.0.0]network 100.2.2.0 0.0.0.255",
+   "[R3-ospf-1-area-0.0.0.0]area 2",
+   "[R3-ospf-1-area-0.0.0.2]network 100.4.4.0 0.0.0.255",
+   "[R4]ospf 1 router-id 4.4.4.4",
+   "[R4-ospf-1]area 1",
+   "[R4-ospf-1-area-0.0.0.1]network 4.4.4.4 0.0.0.0",
+   "[R4-ospf-1-area-0.0.0.1]network 100.3.3.0 0.0.0.255",
+   "[R5]ospf 1 router-id 5.5.5.5",
+   "[R5-ospf-1]area 2",
+   "[R5-ospf-1-area-0.0.0.2]network 5.5.5.5 0.0.0.0",
+   "[R5-ospf-1-area-0.0.0.2]network 100.4.4.0 0.0.0.255",
+   "[R1]display ospf peer",
+   "[R1]display ip routing-table"
+  ]
+ },
+ "ACL实验": {
+  "url": "http://www.dengfm.com/15224008623463.html",
+  "promptLines": [
+   "[R2]acl basic 2000",
+   "[R2-acl-ipv4-basic-2000]rule deny source 192.168.1.0 0.0.0.255",
+   "[R2]interface g0/2",
+   "[R2-GigabitEthernet0/2]packet-filter 2000 outbound",
+   "[R1]acl advanced 3000",
+   "[R1-acl-ipv4-adv-3000]rule deny tcp source 192.168.1.1 0 destination 192.168.3.1 0 destination-port range 20 21",
+   "[R1-acl-ipv4-adv-3000]rule deny tcp source 192.168.1.2 0 destination 192.168.3.1 0 destination-port eq 23",
+   "[R1]interface g0/1",
+   "[R1-GigabitEthernet0/1]packet-filter 3000 inbound",
+   "[R2]acl advanced 3000",
+   "[R2-acl-ipv4-adv-3000]rule deny ip source 192.168.2.0 0.0.0.255 destination 192.168.3.1 0",
+   "[R2]interface g0/2",
+   "[R2-GigabitEthernet0/2]packet-filter 3000 inbound",
+   "[PC1]ping 192.168.2.3",
+   "<PC1>telnet 192.168.3.1",
+   "<PC1>ftp 192.168.3.1",
+   "<PC2>ftp 192.168.3.1",
+   "<PC2>telnet 192.168.3.1",
+   "[PC3]ping 192.168.3.1"
+  ]
+ },
+ "NAT实验": {
+  "url": "http://www.dengfm.com/15224108539750.html",
+  "promptLines": [
+   "[R1]acl basic 2000",
+   "[R1-acl-ipv4-basic-2000]rule permit source 192.168.1.0 0.0.0.255",
+   "[R1-acl-ipv4-basic-2000]rule permit source 192.168.2.0 0.0.0.255",
+   "[R1]nat address-group 1",
+   "[R1-address-group-1]address 100.1.1.1 100.1.1.1",
+   "[R1]interface g0/1",
+   "[R1-GigabitEthernet0/1]nat outbound 2000 address-group 1",
+   "<PCA>ping 100.2.2.3",
+   "[R3]acl basic 2000",
+   "[R3-acl-ipv4-basic-2000]rule permit source 192.168.1.0 0.0.0.255",
+   "[R3]interface g0/0",
+   "[R3-GigabitEthernet0/0]nat outbound 2000",
+   "<PCB>ping 100.1.1.1",
+   "[R1-GigabitEthernet0/1]nat server protocol tcp global current-interface 20 21 inside 192.168.1.10 20 21",
+   "<PCB>ftp 100.1.1.1"
+  ]
+ },
+ "VLAN路由实验": {
+  "url": "http://www.dengfm.com/15262705218309.html",
+  "promptLines": [
+   "[SW1]interface Vlan-interface 10",
+   "[SW1-Vlan-interface10]ip address 100.1.1.1 24",
+   "[SW1]interface Vlan-interface 20",
+   "[SW1-Vlan-interface20]ip address 100.2.2.1 24",
+   "[SW1]ospf router-id 1.1.1.1",
+   "[SW1-ospf-1]area 0",
+   "[SW1-ospf-1-area-0.0.0.0]network 100.1.1.0 0.0.0.255",
+   "[SW1-ospf-1-area-0.0.0.0]network 100.2.2.0 0.0.0.255",
+   "[SW1-ospf-1-area-0.0.0.0]network 1.1.1.1 0.0.0.0"
+  ]
+ }
+}
