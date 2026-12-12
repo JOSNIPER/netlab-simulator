@@ -930,7 +930,7 @@ function executePcCommand(
   };
 }
 
-export function executeCliCommand(
+function executeCliCommandInner(
   rawLine: string,
   topology: Topology,
   deviceId: string,
@@ -2577,7 +2577,7 @@ function computeNetworkStateSafe(topology: Topology): ComputedNetworkState {
 
 import { computeNetworkState as _computeNetworkState } from './network';
 
-export function getCliHelpLines(
+function getCliHelpLinesAll(
   device: Device,
   session: CliSessionState,
   vendor: VendorMode
@@ -2771,12 +2771,11 @@ export function getCliHelpLines(
   }
 }
 
-export function autocompleteCli(
-  input: string,
+export function cliCandidates(
   device: Device,
   session: CliSessionState,
   vendor: VendorMode
-): { completed: string; suggestions: string[] } {
+): string[] {
   const candidatesByView: Record<string, string[]> = {
     pc: ['ipconfig', 'ping', 'tracert', 'arp', 'help', 'clear'],
     user: [
@@ -2879,14 +2878,30 @@ export function autocompleteCli(
     'nat-group': ['address', 'quit', 'return'],
   };
 
-  const list =
-    device.type === 'pc' || device.type === 'sta'
-      ? device.type === 'sta'
-        ? ['ssid', 'ipconfig', 'ipconfig dhcp', 'ping', 'tracert', 'help', 'clear']
-        : candidatesByView.pc
-      : device.type === 'ap'
-        ? ['display wlan ap', 'display device manuinfo', 'display ip interface brief', 'ping', 'clear']
-        : candidatesByView[session.view] || [];
+  return device.type === 'pc' || device.type === 'sta'
+    ? device.type === 'sta'
+      ? ['ssid', 'ipconfig', 'ipconfig dhcp', 'ping', 'tracert', 'help', 'clear']
+      : candidatesByView.pc
+    : device.type === 'ap'
+      ? ['display wlan ap', 'display device manuinfo', 'display ip interface brief', 'ping', 'clear']
+      : candidatesByView[session.view] || [];
+}
+
+export function autocompleteCli(
+  input: string,
+  device: Device,
+  session: CliSessionState,
+  vendor: VendorMode
+): { completed: string; suggestions: string[] } {
+  // Interface-name completion: "interface g" / "int vlan" -> real interface names
+  const ifMatch = input.match(/^(interface|int)\s+(\S*)$/i);
+  if (ifMatch && device.interfaces) {
+    const names = Object.keys(device.interfaces);
+    const hits = names.filter((n) => n.toLowerCase().startsWith(ifMatch[2].toLowerCase()));
+    if (hits.length === 1) return { completed: `interface ${hits[0]} `, suggestions: [] };
+    if (hits.length > 1) return { completed: input, suggestions: hits.map((h) => `interface ${h}`) };
+  }
+  const list = cliCandidates(device, session, vendor);
   const lower = input.toLowerCase();
   const matches = list.filter((c) => c.toLowerCase().startsWith(lower));
 
@@ -2907,4 +2922,94 @@ export function autocompleteCli(
     };
   }
   return { completed: input, suggestions: [] };
+}
+
+/** Contextual `?` help (Comware style): "dis?" filters by prefix, "display ?" lists sub-commands. */
+export function getCliHelpLines(
+  device: Device,
+  session: CliSessionState,
+  vendor: VendorMode,
+  input = ''
+): string[] {
+  const all = getCliHelpLinesAll(device, session, vendor);
+  const q = input.trim().toLowerCase();
+  if (!q) return all;
+  const hits = all.filter((l) => l.trim().toLowerCase().startsWith(q));
+  if (hits.length) return hits;
+  const first = q.split(/\s+/)[0];
+  const byFirst = all.filter((l) => l.trim().toLowerCase().startsWith(first));
+  return byFirst.length ? byFirst : all;
+}
+
+function editDistance(a: string, b: string): number {
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return dp[a.length][b.length];
+}
+
+/**
+ * Public CLI entry: adds Comware pipe filters (| include/exclude/begin),
+ * ambiguous-abbreviation detection and did-you-mean hints on top of the engine.
+ */
+export function executeCliCommand(
+  rawLine: string,
+  topology: Topology,
+  deviceId: string,
+  session: CliSessionState,
+  vendor: VendorMode
+): CliExecResult {
+  const pipe = rawLine.match(/^(.*?)\s*\|\s*(include|exclude|begin)\s+(.+)$/i);
+  if (pipe) {
+    const res = executeCliCommand(pipe[1], topology, deviceId, session, vendor);
+    const kw = pipe[3].trim().toLowerCase();
+    const mode = pipe[2].toLowerCase();
+    let lines = res.lines;
+    if (mode === 'include') lines = lines.filter((l) => l.toLowerCase().includes(kw));
+    else if (mode === 'exclude') lines = lines.filter((l) => !l.toLowerCase().includes(kw));
+    else {
+      const idx = lines.findIndex((l) => l.toLowerCase().includes(kw));
+      lines = idx >= 0 ? lines.slice(idx) : [];
+    }
+    return { ...res, lines };
+  }
+
+  const device = topology.devices[deviceId];
+  const trimmed = rawLine.trim();
+  if (device && trimmed && device.type !== 'pc' && device.type !== 'sta') {
+    const first = trimmed.split(/\s+/)[0].toLowerCase();
+    const cands = cliCandidates(device, session, vendor);
+    const firstWords = [...new Set(cands.map((c) => c.split(/\s+/)[0].toLowerCase()))];
+    const hits = firstWords.filter((w) => w.startsWith(first));
+    if (hits.length > 1 && !firstWords.includes(first)) {
+      return {
+        topology,
+        session,
+        lines: [
+          `Error: Ambiguous command "${first}" — 缩写有歧义，可能是：${hits.join(' / ')}`,
+          '  多敲几个字母，或按 Tab 补全、? 查看帮助。',
+        ],
+      };
+    }
+  }
+
+  const res = executeCliCommandInner(rawLine, topology, deviceId, session, vendor);
+  if (device && res.lines.some((l) => /Unrecognized|不是可识别命令/.test(l))) {
+    const cands = cliCandidates(device, session, vendor);
+    const q = trimmed.toLowerCase();
+    const scored = cands
+      .map((c) => ({ c, d: Math.min(editDistance(q, c), editDistance(q.split(/\s+/)[0], c.split(/\s+/)[0])) }))
+      .filter((x) => x.d <= 3 || x.c.startsWith(q.split(/\s+/)[0]))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 3);
+    if (scored.length) {
+      return {
+        ...res,
+        lines: [...res.lines, `  你是不是想敲：${scored.map((x) => x.c).join('  |  ')}（Tab 可补全，? 看帮助）`],
+      };
+    }
+  }
+  return res;
 }

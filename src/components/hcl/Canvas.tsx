@@ -328,7 +328,7 @@ export const HclCanvas: React.FC<Props> = ({
             const b = topology.devices[link.toDeviceId];
             if (!a || !b) return null;
             const up = Boolean(state.interfaceUp[a.id]?.[link.fromIf] && state.interfaceUp[b.id]?.[link.toIf]);
-            const color = up ? '#58b947' : '#b9bfc6';
+            const color = link.down ? '#e53935' : up ? '#58b947' : '#b9bfc6';
             const dx = b.x - a.x;
             const dy = b.y - a.y;
             const len = Math.hypot(dx, dy) || 1;
@@ -359,6 +359,7 @@ export const HclCanvas: React.FC<Props> = ({
                   fill="none"
                   stroke={selected ? '#1e88e5' : color}
                   strokeWidth={2.2}
+                  strokeDasharray={link.down ? '7 5' : undefined}
                   className={flashing ? 'hcl-link-flash' : undefined}
                 />
                 {/* fat invisible hit area for click-select / right-click, screen-width aware */}

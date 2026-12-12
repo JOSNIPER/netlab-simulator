@@ -1088,6 +1088,11 @@ export const Workbench: React.FC<Props> = ({
     if (ctxMenu.linkId) {
       if (key === 'delete-link') deleteLink(ctxMenu.linkId);
       else if (key === 'capture-link') toggleCapture(ctxMenu.linkId);
+      else if (key === 'fault-link') {
+        const l = topology.links.find((x) => x.id === ctxMenu.linkId);
+        commit((prev) => ({ ...prev, links: prev.links.map((x) => x.id === ctxMenu.linkId ? { ...x, down: !x.down } : x) }));
+        showToast(l?.down ? '链路已恢复' : '故障注入：链路已断开（右键可恢复）');
+      }
       return;
     }
     if (!id) return;
@@ -1600,6 +1605,7 @@ export const Workbench: React.FC<Props> = ({
                 items: sandbox
                   ? [
                       { key: 'capture-link', label: captureLinks.has(id) ? '停止抓包' : '开始抓包', icon: <TerminalSquare className="w-3.5 h-3.5" /> },
+                      { key: 'fault-link', label: topology.links.find((l) => l.id === id)?.down ? '恢复链路（解除故障）' : '故障注入：断开链路', icon: <TerminalSquare className="w-3.5 h-3.5" /> },
                       { key: 'delete-link', label: '删除连线', danger: true, icon: <Trash2 className="w-3.5 h-3.5" /> },
                     ]
                   : [{ key: 'noop', label: '实验拓扑不可修改连线', disabled: true }],
@@ -1665,7 +1671,8 @@ export const Workbench: React.FC<Props> = ({
                       x, y, linkId: id,
                       items: [
                         { key: 'capture-link', label: captureLinks.has(id) ? '停止抓包' : '开始抓包', icon: <TerminalSquare className="w-3.5 h-3.5" /> },
-                        { key: 'delete-link', label: '删除连线', danger: true, icon: <Trash2 className="w-3.5 h-3.5" /> },
+                        { key: 'fault-link', label: topology.links.find((l) => l.id === id)?.down ? '恢复链路（解除故障）' : '故障注入：断开链路', icon: <TerminalSquare className="w-3.5 h-3.5" /> },
+                      { key: 'delete-link', label: '删除连线', danger: true, icon: <Trash2 className="w-3.5 h-3.5" /> },
                       ],
                     })
                   }

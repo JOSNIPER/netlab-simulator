@@ -82,7 +82,7 @@ export const useCliInput = (
     }
     if (e.key === '?') {
       e.preventDefault();
-      setInlineHelp(getCliHelpLines(device, session, vendor));
+      setInlineHelp(getCliHelpLines(device, session, vendor, input));
       return;
     }
     if (e.key === 'ArrowUp' || (e.ctrlKey && (e.key === 'p' || e.key === 'P'))) {
@@ -322,10 +322,20 @@ export const TerminalWindow: React.FC<Props> = ({
               onChange={(e) => {
                 const v = e.target.value;
                 if (v.endsWith('?')) {
-                  setInlineHelp(getCliHelpLines(device, session, vendor));
+                  setInlineHelp(getCliHelpLines(device, session, vendor, v.slice(0, -1)));
                   setInput(v.slice(0, -1));
                 } else {
                   setInput(v);
+                }
+              }}
+              onPaste={(e) => {
+                const text = e.clipboardData.getData('text');
+                if (text.includes('\n')) {
+                  e.preventDefault();
+                  text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+                    .forEach((l) => onExecute(device.id, l));
+                  setInput('');
+                  setInlineHelp(null);
                 }
               }}
               onKeyDown={onKeyDown}

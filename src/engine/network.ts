@@ -32,6 +32,7 @@ export function getConnectedEndpoint(
   ifName: string
 ): { link: Link; peerDeviceId: string; peerIf: string } | null {
   for (const link of topology.links) {
+    if (link.down) continue;
     if (link.fromDeviceId === deviceId && link.fromIf === ifName) {
       return { link, peerDeviceId: link.toDeviceId, peerIf: link.toIf };
     }
@@ -911,6 +912,7 @@ export function computeNetworkState(topology: Topology): ComputedNetworkState {
     const ripEdges: RipEdge[] = [];
     const ripNodes = new Set<string>();
     for (const link of topology.links) {
+      if (link.down) continue;
       const a = topology.devices[link.fromDeviceId];
       const b = topology.devices[link.toDeviceId];
       if (!a?.rip || !b?.rip) continue;

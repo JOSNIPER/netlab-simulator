@@ -235,6 +235,8 @@ export interface Link {
   fromIf: string;
   toDeviceId: string;
   toIf: string;
+  /** Fault injection: link administratively broken (cable pulled) for troubleshooting drills. */
+  down?: boolean;
 }
 
 /** Canvas annotation (HCL habit: add text / rectangle / ellipse on the workbench). */
