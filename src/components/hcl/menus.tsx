@@ -23,8 +23,8 @@ export const ContextMenu: React.FC<{
   onPick: (key: string) => void;
   onClose: () => void;
 }> = ({ x, y, items, onPick, onClose }) => {
-  const left = Math.min(x, window.innerWidth - 190);
-  const top = Math.min(y, window.innerHeight - items.length * 30 - 16);
+  const left = Math.max(8, Math.min(x, window.innerWidth - 190));
+  const top = Math.max(8, Math.min(y, window.innerHeight - items.length * 30 - 16));
   return (
     <div className="fixed inset-0 z-[900]" onPointerDown={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }}>
       <div
@@ -78,8 +78,8 @@ export const PortPicker: React.FC<{
   const ports = Object.values(device.interfaces).filter(
     (i) => i.kind === 'physical' && i.name !== 'Radio1' && i.name !== 'Wlan0',
   );
-  const left = Math.min(x, window.innerWidth - 220);
-  const top = Math.min(y, window.innerHeight - ports.length * 30 - 60);
+  const left = Math.max(8, Math.min(x, window.innerWidth - 220));
+  const top = Math.max(8, Math.min(y, window.innerHeight - Math.min(ports.length * 30, 260) - 60));
   return (
     <div className="fixed inset-0 z-[900]" onPointerDown={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }}>
       <div

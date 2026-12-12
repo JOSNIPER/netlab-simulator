@@ -243,7 +243,7 @@ export const TerminalWindow: React.FC<Props> = ({
         }}
         onPointerMove={(e) => {
           if (!dragRef.current) return;
-          onMove(device.id, Math.max(0, e.clientX - dragRef.current.dx), Math.max(0, e.clientY - dragRef.current.dy));
+          onMove(device.id, Math.min(Math.max(0, e.clientX - dragRef.current.dx), Math.max(0, window.innerWidth - 160)), Math.min(Math.max(0, e.clientY - dragRef.current.dy), Math.max(0, window.innerHeight - 48)));
         }}
         onPointerUp={() => (dragRef.current = null)}
         onDoubleClick={() => onMinimize(device.id)}

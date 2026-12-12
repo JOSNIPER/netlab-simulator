@@ -9,8 +9,11 @@ import {
   VendorMode,
 } from './types';
 import {
+  ipInNetwork,
+  ipToInt,
   isValidIpv4,
   maskToPrefix,
+  networkAddress,
   normalizeAreaId,
   parseMaskInput,
 } from './ip';
@@ -89,12 +92,13 @@ function matchPrefix(input: string, target: string): boolean {
   return a.length > 0 && b.startsWith(a);
 }
 
-function parseVlanList(tokens: string[]): number[] {
+function parseVlanList(tokens: string[], expandAll = false): number[] {
   const result = new Set<number>();
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i].toLowerCase();
     if (t === 'all') {
-      for (const v of [1, 10, 20, 30, 40, 50, 100]) result.add(v);
+      if (expandAll) { for (let v = 1; v <= 4094; v++) result.add(v); }
+      else for (const v of [1, 10, 20, 30, 40, 50, 100]) result.add(v);
       continue;
     }
     if (t === 'to' && i > 0 && i + 1 < tokens.length) {
@@ -196,8 +200,8 @@ function renderDisplayCurrentConfig(device: Device, vendor: VendorMode): string[
         if (allowed.length > 0) {
           body.push(
             vendor === 'huawei'
-              ? ` port trunk allow-pass vlan ${iface.allowedVlans.join(' ')}`
-              : ` port trunk permit vlan ${iface.allowedVlans.join(' ')}`
+              ? ` port trunk allow-pass vlan ${iface.allowedVlans.length > 100 ? 'all' : iface.allowedVlans.join(' ')}`
+              : ` port trunk permit vlan ${iface.allowedVlans.length > 100 ? 'all' : iface.allowedVlans.join(' ')}`
           );
         }
       }
@@ -1085,6 +1089,11 @@ export function executeCliCommand(
     };
   }
 
+  // Comware/VRP user-view terminal setting (also accepted in system view on real devices)
+  if (matchPrefix(first, 'screen-length')) {
+    return { topology, session: nextSession, lines: [] };
+  }
+
   if (matchPrefix(first, 'save')) {
     return {
       topology,
@@ -1150,7 +1159,7 @@ export function executeCliCommand(
         topology,
         session: { ...nextSession, view: 'system' },
         lines: [
-          'Enter system view, return user view with Ctrl+Z or return.',
+          vendor === 'h3c' ? 'System View: return to User View with Ctrl+Z.' : 'Enter system view, return user view with Ctrl+Z or return.',
         ],
       };
     }
@@ -1180,6 +1189,11 @@ export function executeCliCommand(
       const nextTopo = cloneTopology(topology);
       const nextDev = nextTopo.devices[device.id];
       if (resolved.isNewSubifOrVlanif === 'vlanif' && resolved.vlanId !== undefined) {
+        if (!nextDev.vlans[resolved.vlanId]) {
+          // Course material creates Vlan-interface directly; auto-create the VLAN
+          // instead of erroring (port access/trunk still require prior creation).
+          nextDev.vlans[resolved.vlanId] = { id: resolved.vlanId };
+        }
         if (nextDev.type === 'router' || nextDev.type === 'l2-switch' || nextDev.type === 'ap') {
           return {
             topology,
@@ -1291,9 +1305,21 @@ export function executeCliCommand(
 
     if (matchPrefix(first, 'undo') && tokens[1] && matchPrefix(tokens[1].toLowerCase(), 'vlan')) {
       const vids = parseVlanList(tokens.slice(2));
+      if (vids.includes(1)) {
+        return { topology, session: nextSession, lines: ['Error: VLAN 1 是默认 VLAN，不能删除。'] };
+      }
+      const missing = vids.filter((v) => !device.vlans[v]);
+      if (missing.length) {
+        return { topology, session: nextSession, lines: [`Error: VLAN ${missing.join(' ')} 不存在。`] };
+      }
       const nextTopo = cloneTopology(topology);
+      const nd = nextTopo.devices[device.id];
       for (const vid of vids) {
-        if (vid !== 1) delete nextTopo.devices[device.id].vlans[vid];
+        delete nd.vlans[vid];
+        for (const iface of Object.values(nd.interfaces)) {
+          if (iface.pvid === vid) { iface.pvid = 1; iface.allowedVlans = iface.allowedVlans.filter((v) => v !== vid); if (!iface.allowedVlans.length) iface.allowedVlans = [1]; }
+          else iface.allowedVlans = iface.allowedVlans.filter((v) => v !== vid);
+        }
       }
       return { topology: nextTopo, session: nextSession, lines: [] };
     }
@@ -1324,12 +1350,10 @@ export function executeCliCommand(
         pref = p;
       }
       const nextTopo = cloneTopology(topology);
-      nextTopo.devices[device.id].staticRoutes.push({
-        destination: dest,
-        mask,
-        nextHop,
-        preference: pref,
-      });
+      const routes = nextTopo.devices[device.id].staticRoutes;
+      const dup = routes.findIndex((r) => r.destination === dest && r.mask === mask && r.nextHop === nextHop);
+      const entry = { destination: dest, mask, nextHop, preference: pref };
+      if (dup >= 0) routes[dup] = entry; else routes.push(entry);
       return { topology: nextTopo, session: nextSession, lines: [] };
     }
 
@@ -1354,7 +1378,16 @@ export function executeCliCommand(
       if (device.type === 'l2-switch') {
         return { topology, session: nextSession, lines: ['Error: 二层交换机不支持 OSPF。'] };
       }
+      if (tokens[1] && !/^\d+$/.test(tokens[1]) && !matchPrefix(tokens[1].toLowerCase(), 'router-id')) {
+        return { topology, session: nextSession, lines: ['Error: OSPF 进程号必须是 1-65535 的整数，如 ospf 1。'] };
+      }
       const pid = tokens[1] && /^\d+$/.test(tokens[1]) ? Number(tokens[1]) : 1;
+      if (pid < 1 || pid > 65535) {
+        return { topology, session: nextSession, lines: ['Error: OSPF 进程号范围 1-65535。'] };
+      }
+      if (device.ospf && device.ospf.processId !== pid) {
+        return { topology, session: nextSession, lines: [`Error: 本模拟器只支持单 OSPF 进程，当前已有进程 ${device.ospf.processId}，请用 ospf ${device.ospf.processId} 进入或 undo ospf 后重建。`] };
+      }
       let routerId: string | undefined;
       const ridIdx = tokens.findIndex((t) => matchPrefix(t.toLowerCase(), 'router-id'));
       if (ridIdx !== -1 && tokens[ridIdx + 1] && isValidIpv4(tokens[ridIdx + 1])) {
@@ -1381,7 +1414,16 @@ export function executeCliCommand(
 
     if (matchPrefix(first, 'acl')) {
       const numToken = tokens.find((t) => /^\d+$/.test(t));
-      const aclId = numToken ? Number(numToken) : 2000;
+      if (!numToken) {
+        return { topology, session: nextSession, lines: ['Error: 用法 acl basic <2000-2999> 或 acl advanced <3000-3999>。'] };
+      }
+      const aclId = Number(numToken);
+      const kw = tokens[1]?.toLowerCase();
+      const isBasic = kw ? matchPrefix(kw, 'basic') : aclId >= 2000 && aclId <= 2999;
+      const isAdv = kw ? matchPrefix(kw, 'advanced') : aclId >= 3000 && aclId <= 3999;
+      if ((isBasic && (aclId < 2000 || aclId > 2999)) || (isAdv && (aclId < 3000 || aclId > 3999)) || (!isBasic && !isAdv)) {
+        return { topology, session: nextSession, lines: ['Error: ACL 编号与类型不对应：basic 为 2000-2999，advanced 为 3000-3999。'] };
+      }
       const nextTopo = cloneTopology(topology);
       if (!nextTopo.devices[device.id].acls[aclId]) {
         nextTopo.devices[device.id].acls[aclId] = [];
@@ -1599,7 +1641,16 @@ export function executeCliCommand(
       if (device.type === 'l2-switch') {
         return { topology, session: nextSession, lines: ['Error: 二层交换机不支持 RIP。'] };
       }
+      if (tokens[1] && !/^\d+$/.test(tokens[1]) && !matchPrefix(tokens[1].toLowerCase(), 'router-id')) {
+        return { topology, session: nextSession, lines: ['Error: OSPF 进程号必须是 1-65535 的整数，如 ospf 1。'] };
+      }
       const pid = tokens[1] && /^\d+$/.test(tokens[1]) ? Number(tokens[1]) : 1;
+      if (pid < 1 || pid > 65535) {
+        return { topology, session: nextSession, lines: ['Error: OSPF 进程号范围 1-65535。'] };
+      }
+      if (device.ospf && device.ospf.processId !== pid) {
+        return { topology, session: nextSession, lines: [`Error: 本模拟器只支持单 OSPF 进程，当前已有进程 ${device.ospf.processId}，请用 ospf ${device.ospf.processId} 进入或 undo ospf 后重建。`] };
+      }
       const nextTopo = cloneTopology(topology);
       const dev = nextTopo.devices[device.id];
       if (!dev.rip) dev.rip = { processId: pid, version: 1, summary: true, networks: [], silentInterfaces: [] };
@@ -1680,6 +1731,27 @@ export function executeCliCommand(
       const mask = parseMaskInput(tokens[3]);
       if (!isValidIpv4(ip) || !mask) {
         return { topology, session: nextSession, lines: ['Error: 无效的 IP 或掩码。'] };
+      }
+      const prefix = maskToPrefix(mask) ?? -1;
+      const firstOctet = Number(ip.split('.')[0]);
+      if (ip === '0.0.0.0' || ip === '255.255.255.255' || firstOctet >= 224) {
+        return { topology, session: nextSession, lines: [`Error: ${ip} 不是可配置的单播地址（0.0.0.0/组播/广播地址真机拒绝）。`] };
+      }
+      if (prefix === 0 || (prefix === 32 && iface.kind === 'physical')) {
+        return { topology, session: nextSession, lines: ['Error: 掩码位数范围 1-31（/32 仅 LoopBack 接口）。'] };
+      }
+      if (prefix <= 30) {
+        const net = networkAddress(ip, mask);
+        const bcastInt = (ipToInt(net) | (~ipToInt(mask) >>> 0)) >>> 0;
+        if (ip === net || ipToInt(ip) === bcastInt) {
+          return { topology, session: nextSession, lines: [`Error: ${ip}/${prefix} 是网络地址或广播地址，不能配给接口。`] };
+        }
+      }
+      const overlap = Object.values(device.interfaces).find(
+        (o) => o.name !== ifName && o.ip && o.mask && (ipInNetwork(ip, o.ip, o.mask) || ipInNetwork(o.ip, ip, mask)),
+      );
+      if (overlap) {
+        return { topology, session: nextSession, lines: [`Error: 与接口 ${overlap.name}（${overlap.ip}/${maskToPrefix(overlap.mask!)}）网段重叠，真机要求不同接口位于不同网段。`] };
       }
       const nextTopo = cloneTopology(topology);
       nextTopo.devices[device.id].interfaces[ifName].ip = ip;
@@ -1783,6 +1855,9 @@ export function executeCliCommand(
         if (!Number.isInteger(vid) || vid < 1 || vid > 4094) {
           return { topology, session: nextSession, lines: ['Error: 无效的 VLAN ID。'] };
         }
+        if (!device.vlans[vid]) {
+          return { topology, session: nextSession, lines: [`Error: VLAN ${vid} 不存在，请先在系统视图执行 "vlan ${vid}" 创建再划分端口。`] };
+        }
         const nextTopo = cloneTopology(topology);
         const target = nextTopo.devices[device.id].interfaces[ifName];
         target.linkMode = 'access';
@@ -1802,6 +1877,9 @@ export function executeCliCommand(
         const vid = Number(tokens[3]);
         if (!Number.isInteger(vid) || vid < 1 || vid > 4094) {
           return { topology, session: nextSession, lines: ['Error: 无效的 VLAN ID。'] };
+        }
+        if (!device.vlans[vid]) {
+          return { topology, session: nextSession, lines: [`Error: VLAN ${vid} 不存在，请先在系统视图执行 "vlan ${vid}" 创建再划分端口。`] };
         }
         const nextTopo = cloneTopology(topology);
         const target = nextTopo.devices[device.id].interfaces[ifName];
@@ -1835,9 +1913,15 @@ export function executeCliCommand(
             lines: ['Error: 请先执行 "port link-type trunk" 将端口设为 Trunk 模式。'],
           };
         }
-        const vids = parseVlanList(tokens.slice(4));
+        const vids = parseVlanList(tokens.slice(4), true);
         if (vids.length === 0) {
           return { topology, session: nextSession, lines: ['Error: 请指定要放行的 VLAN 列表，如 10 20 或 all。'] };
+        }
+        if (vids.length <= 100) {
+          const missing = vids.filter((v) => !device.vlans[v]);
+          if (missing.length) {
+            return { topology, session: nextSession, lines: [`Error: VLAN ${missing.join(' ')} 不存在，请先创建再放行。`] };
+          }
         }
         const nextTopo = cloneTopology(topology);
         const target = nextTopo.devices[device.id].interfaces[ifName];
@@ -2095,6 +2179,9 @@ export function executeCliCommand(
         return { topology, session: nextSession, lines: ['Error: 用法 network <网段IP> <反掩码>，如 network 10.0.12.0 0.0.0.3'] };
       }
       const nextTopo = cloneTopology(topology);
+      if (!nextTopo.devices[device.id].ospf) {
+        nextTopo.devices[device.id].ospf = { processId: nextSession.currentOspfId ?? 1, networks: [] };
+      }
       const ospf = nextTopo.devices[device.id].ospf!;
       const exists = ospf.networks.some(
         (n) => n.network === net && n.wildcard === wc && n.area === nextSession.currentAreaId
@@ -2108,6 +2195,9 @@ export function executeCliCommand(
       const net = tokens[2];
       const wc = tokens[3];
       const nextTopo = cloneTopology(topology);
+      if (!nextTopo.devices[device.id].ospf) {
+        nextTopo.devices[device.id].ospf = { processId: nextSession.currentOspfId ?? 1, networks: [] };
+      }
       const ospf = nextTopo.devices[device.id].ospf!;
       ospf.networks = ospf.networks.filter(
         (n) => !(n.network === net && n.wildcard === wc && n.area === nextSession.currentAreaId)

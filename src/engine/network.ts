@@ -1612,6 +1612,37 @@ export function simulatePing(
     };
   }
 
+  // Loopback / pinging own address never leaves the device (works with no IP/link)
+  const ownIps = new Set<string>([
+    ...(srcDev.pcConfig?.ip ? [srcDev.pcConfig.ip] : []),
+    ...Object.values(srcDev.interfaces).map((i) => i.ip).filter(Boolean) as string[],
+  ]);
+  if (targetIp.startsWith('127.') || ownIps.has(targetIp)) {
+    const ttl = ttlBaseFor(srcDev);
+    return {
+      success: true,
+      sourceDeviceId,
+      sourceIp: targetIp,
+      targetIp,
+      rttMs: 1,
+      ttl,
+      reqTtl: ttl,
+      hops: [],
+      summaryReason: '本机回环通信正常',
+      beginnerTip: '127.0.0.1 是本机回环地址，ping 通说明本机 TCP/IP 协议栈正常。',
+      cliLines: [
+        `  PING ${targetIp}: 56 data bytes, press CTRL_C to break`,
+        ...[1, 2, 3, 4, 5].map((n) => `    Reply from ${targetIp}: bytes=56 Sequence=${n} ttl=${ttl} time=1 ms`),
+        ``,
+        `  --- ${targetIp} ping statistics ---`,
+        `    5 packet(s) transmitted`,
+        `    5 packet(s) received`,
+        `    0.00% packet loss`,
+        `    round-trip min/avg/max = 1/1/1 ms`,
+      ],
+    };
+  }
+
   // Determine source IP
   let sourceIp = '';
   if (srcDev.type === 'pc' || srcDev.type === 'sta') {

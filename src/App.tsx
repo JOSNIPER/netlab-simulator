@@ -5,6 +5,7 @@ import { getHclDeviceName, getModelSpec } from './engine/vendor';
 import { Workbench } from './components/hcl/Workbench';
 import { CheatSheetModal } from './components/CheatSheetModal';
 import { loadSettings } from './components/hcl/settings';
+import { isValidTopology } from './engine/validate';
 
 const STORAGE_SANDBOX_KEY = 'netlab_sandbox_topology_v1';
 const STORAGE_PROGRESS_KEY = 'netlab_lab_progress_v1';
@@ -26,8 +27,13 @@ function loadSandboxTopology(): Topology {
   try {
     const raw = localStorage.getItem(STORAGE_SANDBOX_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as Topology;
-      if (parsed && parsed.devices && Array.isArray(parsed.links)) return parsed;
+      const parsed: unknown = JSON.parse(raw);
+      if (isValidTopology(parsed)) {
+        // bootedAt was persisted; uptime must not include time the page was closed
+        for (const d of Object.values(parsed.devices)) if (d.running !== false) d.bootedAt = Date.now();
+        return parsed;
+      }
+      localStorage.removeItem(STORAGE_SANDBOX_KEY); // drop corrupt snapshot so the app can recover
     }
   } catch {
     // ignore storage errors
@@ -58,7 +64,10 @@ export function App() {
   const [cheatSheetOpen, setCheatSheetOpen] = useState(false);
 
   useEffect(() => {
-    if (!loadSettings().restoreLastCanvas) return;
+    if (!loadSettings().restoreLastCanvas) {
+      try { localStorage.removeItem(STORAGE_SANDBOX_KEY); } catch { /* ignore */ }
+      return;
+    }
     try {
       localStorage.setItem(STORAGE_SANDBOX_KEY, JSON.stringify(sandboxTopology));
     } catch {
@@ -75,6 +84,7 @@ export function App() {
   };
 
   const handleSelectPack = (packId: LabPackId) => {
+    if (packId === activePackId) return; // re-clicking must not wipe progress
     const pack = LAB_PACKS.find((p) => p.id === packId);
     if (!pack || !pack.labs.length) return;
     setActivePackId(packId);
@@ -84,6 +94,7 @@ export function App() {
   };
 
   const handleSelectLab = (labId: string) => {
+    if (labId === activeLabId) return; // re-clicking must not wipe progress
     const lab = LABS.find((l) => l.id === labId);
     if (!lab) return;
     setActiveLabId(labId);

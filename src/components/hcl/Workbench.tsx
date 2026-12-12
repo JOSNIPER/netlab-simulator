@@ -42,6 +42,7 @@ import {
   VendorMode,
 } from '../../engine/types';
 import { computeNetworkState } from '../../engine/network';
+import { isValidTopology } from '../../engine/validate';
 import { createInitialSession, executeCliCommand, getCliPrompt } from '../../engine/cli';
 import { createDevice, formatIfShort, getHclDeviceName, getModelSpec } from '../../engine/vendor';
 import { LabDefinition, LabPack, LabPackId, SANDBOX_PRESETS } from '../../data/labs';
@@ -227,6 +228,9 @@ export const Workbench: React.FC<Props> = ({
 
   const networkState = useMemo(() => computeNetworkState(topology), [topology]);
   const devices = useMemo(() => Object.values(topology.devices), [topology.devices]);
+  const devicesRef = useRef(devices);
+  devicesRef.current = devices;
+  const bootTimersRef = useRef<Map<string, number>>(new Map());
 
   if (sandbox && savedBaselineJson === null) savedBaselineJson = JSON.stringify(topology);
   const topologyJson = useMemo(() => JSON.stringify(topology), [topology]);
@@ -625,7 +629,8 @@ export const Workbench: React.FC<Props> = ({
 
   /* ---------- viewport helpers ---------- */
 
-  const fitView = useCallback(() => {
+  const fitView = useCallback((devs?: typeof devices) => {
+    const devices = Array.isArray(devs) ? devs : devicesRef.current;
     const el = containerRef.current;
     if (!el || devices.length === 0) {
       setViewport({ x: 40, y: 30, scale: 1 });
@@ -645,11 +650,11 @@ export const Workbench: React.FC<Props> = ({
       x: (cw - (maxX - minX) * scale) / 2 - minX * scale,
       y: (ch - (maxY - minY) * scale) / 2 - minY * scale,
     });
-  }, [devices]);
+  }, []);
 
   // auto-fit once on mount
   useEffect(() => {
-    const t = requestAnimationFrame(fitView);
+    const t = requestAnimationFrame(() => fitView());
     return () => cancelAnimationFrame(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -673,7 +678,8 @@ export const Workbench: React.FC<Props> = ({
     const dev = topology.devices[id];
     if (!dev || dev.running !== false || bootingIds.has(id)) return;
     setBootingIds((prev) => new Set(prev).add(id));
-    window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
+      bootTimersRef.current.delete(id);
       onTopologyChange((prev) => {
         const d = prev.devices[id];
         if (!d) return prev;
@@ -685,9 +691,18 @@ export const Workbench: React.FC<Props> = ({
         return next;
       });
     }, 700);
+    bootTimersRef.current.set(id, timer);
+  };
+
+  const cancelBoot = (id: string) => {
+    const t = bootTimersRef.current.get(id);
+    if (t !== undefined) { window.clearTimeout(t); bootTimersRef.current.delete(id); }
+    setBootingIds((prev) => { const n = new Set(prev); n.delete(id); return n; });
   };
 
   const stopDevice = (id: string) => {
+    cancelBoot(id);
+    setWindows((prev) => prev.filter((w) => w.deviceId !== id));
     onTopologyChange((prev) => {
       const d = prev.devices[id];
       if (!d) return prev;
@@ -701,9 +716,13 @@ export const Workbench: React.FC<Props> = ({
   };
 
   const stopAll = () => {
+    for (const t of bootTimersRef.current.values()) window.clearTimeout(t);
+    bootTimersRef.current.clear();
+    setBootingIds(new Set());
+    setWindows([]);
     onTopologyChange((prev) => ({
       ...prev,
-      devices: Object.fromEntries(Object.entries(prev.devices).map(([k, d]) => [k, { ...d, running: false }])),
+      devices: Object.fromEntries(Object.entries(prev.devices).map(([k, d]) => [k, { ...d, running: false, bootedAt: undefined }])),
     }));
     showToast('已停止全部设备');
   };
@@ -726,7 +745,7 @@ export const Workbench: React.FC<Props> = ({
       const n = prev.length;
       return [
         ...prev,
-        { deviceId: id, x: 80 + n * 34, y: 60 + n * 30, w: 620, h: 380, z: zRef.current, minimized: false },
+        { deviceId: id, x: 80 + (n % 8) * 34, y: 60 + (n % 8) * 30, w: Math.min(620, window.innerWidth - 32), h: Math.min(380, window.innerHeight - 32), z: zRef.current, minimized: false },
       ];
     });
   };
@@ -750,6 +769,7 @@ export const Workbench: React.FC<Props> = ({
   const handleExecute = (deviceId: string, command: string) => {
     const dev = topology.devices[deviceId];
     if (!dev) return;
+    if (dev.running === false) { showToast(`${dev.name} 已停机，无法执行命令`); return; }
     const cur = getSession(deviceId);
     const promptBefore = getCliPrompt(dev, cur, effectiveVendor);
     const res = executeCliCommand(command, topology, deviceId, cur, effectiveVendor);
@@ -781,7 +801,7 @@ export const Workbench: React.FC<Props> = ({
       if (captureLinks.size) {
         const pk = buildPingPackets(res.pingResult, res.topology, linkLabelOf, packets.length ? packets[packets.length - 1].timeMs + 20 : 0);
         const kept = pk.filter((p) => captureLinks.has(p.linkId));
-        if (kept.length) setPackets((prev) => [...prev, ...kept]);
+        if (kept.length) setPackets((prev) => [...prev, ...kept].slice(-2000));
       }
     }
     if (dev.type === 'sta' && command.trim().startsWith('ipconfig dhcp') && captureLinks.has(`wlan-${deviceId}`)) {
@@ -794,7 +814,7 @@ export const Workbench: React.FC<Props> = ({
           lease.gateway || '0.0.0.0', `wlan-${deviceId}`,
           packets.length ? packets[packets.length - 1].timeMs + 20 : 0,
         );
-        setPackets((prev) => [...prev, ...pk]);
+        setPackets((prev) => [...prev, ...pk].slice(-2000));
       }
     }
     if (res.triggerSave) showToast(`${dev.name} 配置已保存`);
@@ -1114,10 +1134,8 @@ export const Workbench: React.FC<Props> = ({
   const importProject = (file: File) => {
     file.text().then((text) => {
       try {
-        const parsed = JSON.parse(text) as Topology;
-        if (!parsed || typeof parsed !== 'object' || !parsed.devices || !Array.isArray(parsed.links)) {
-          throw new Error('bad shape');
-        }
+        const parsed: unknown = JSON.parse(text);
+        if (!isValidTopology(parsed)) throw new Error('bad shape');
         onTopologyChange(parsed);
         savedBaselineJson = JSON.stringify(parsed);
         historyRef.current = { past: [], future: [] };
@@ -1129,7 +1147,7 @@ export const Workbench: React.FC<Props> = ({
         setLogs({});
         setLastPing(null);
         showToast('工程已导入');
-        window.setTimeout(fitView, 50);
+        window.setTimeout(() => fitView(Object.values(parsed.devices)), 50);
       } catch {
         showToast('导入失败：不是有效的 NetLab 工程文件');
       }
@@ -1158,7 +1176,7 @@ export const Workbench: React.FC<Props> = ({
     setLogs({});
     setLastPing(null);
     showToast(`已加载示例：${preset.name}（设备需先启动）`);
-    window.setTimeout(fitView, 50);
+    window.setTimeout(() => fitView(Object.values(renamed)), 50);
   };
 
   /* ---------- pointer drag from device flyout ---------- */
@@ -1356,7 +1374,7 @@ export const Workbench: React.FC<Props> = ({
         )}
         <ToolButton title="放大" onClick={() => zoomBy(1.2)}><ZoomIn className="w-4 h-4" /></ToolButton>
         <ToolButton title="缩小" onClick={() => zoomBy(1 / 1.2)}><ZoomOut className="w-4 h-4" /></ToolButton>
-        <ToolButton title="适应画布" onClick={fitView}><Maximize className="w-4 h-4" /></ToolButton>
+        <ToolButton title="适应画布" onClick={() => fitView()}><Maximize className="w-4 h-4" /></ToolButton>
         <ToolButton title="显示 / 隐藏网格" active={showGrid} onClick={() => updateSettings({ showGrid: !showGrid })}><Grid3X3 className="w-4 h-4" /></ToolButton>
         <ToolButton title="显示 / 隐藏接口名" active={showIfLabels} onClick={() => updateSettings({ showIfLabels: !showIfLabels })}><Tags className="w-4 h-4" /></ToolButton>
         <ToolButton title={showDeviceNames ? '隐藏设备名（HCL 显示控制）' : '显示设备名'} active={!showDeviceNames} onClick={() => updateSettings({ showDeviceNames: !showDeviceNames })}>

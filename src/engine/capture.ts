@@ -255,8 +255,9 @@ export const buildDhcpPackets = (
     const dstMac = fromClient ? 'ff:ff:ff:ff:ff:ff' : clientMac;
     const srcIp = fromClient ? '0.0.0.0' : serverIp;
     const dstIp = fromClient ? '255.255.255.255' : lease.ip;
-    const yiaddr = i >= 1 ? lease.ip : '0.0.0.0';
-    const dhcp = dhcpBytes(fromClient ? 1 : 2, i + 1, xid, yiaddr, clientMac);
+    const msgType = [1, 2, 3, 5][i]; // Discover/Offer/Request/ACK (4 = Decline)
+    const yiaddr = i === 1 || i === 3 ? lease.ip : '0.0.0.0';
+    const dhcp = dhcpBytes(fromClient ? 1 : 2, msgType, xid, yiaddr, clientMac);
     const udp = udpBytes(fromClient ? 68 : 67, fromClient ? 67 : 68, dhcp);
     const ip = ipv4Header(17, 64, srcIp, dstIp, udp.length);
     const bytes = new Uint8Array([...ethHeader(srcMac, dstMac, 0x0800), ...ip, ...udp]);
@@ -270,7 +271,7 @@ export const buildDhcpPackets = (
         ethLayer(srcMac, dstMac, 0x0800),
         ipLayer(srcIp, dstIp, 64, 17),
         { name: 'User Datagram Protocol', fields: [['Source Port', fromClient ? '68' : '67'], ['Destination Port', fromClient ? '67' : '68'], ['Length', String(udp.length)]] },
-        { name: 'Dynamic Host Configuration Protocol', fields: [['Message type', `${name} (${i + 1})`], ['Transaction ID', '0x1a2b3c4d'], ['Your (client) IP address', yiaddr], ['Client MAC address', clientMac], ['Subnet Mask', i >= 1 ? lease.mask : ''], ['Router', i >= 1 ? lease.gateway || '' : '']] },
+        { name: 'Dynamic Host Configuration Protocol', fields: [['Message type', `${name} (${msgType})`], ['Transaction ID', '0x1a2b3c4d'], ['Your (client) IP address', yiaddr], ['Client MAC address', clientMac], ['Subnet Mask', i >= 1 ? lease.mask : ''], ['Router', i >= 1 ? lease.gateway || '' : '']] },
       ],
     }));
     t += 1.2;
@@ -293,8 +294,9 @@ export const writePcap = (packets: CapturedPacket[]): Uint8Array => {
   let off = 24;
   const base = Date.now() / 1000;
   for (const p of packets) {
-    const sec = Math.floor(base + p.timeMs / 1000);
-    const usec = Math.floor((p.timeMs % 1000) * 1000);
+    const ts = base + p.timeMs / 1000;
+    const sec = Math.floor(ts);
+    const usec = Math.round((ts - sec) * 1e6);
     dv.setUint32(off, sec, true);
     dv.setUint32(off + 4, usec, true);
     dv.setUint32(off + 8, p.bytes.length, true);
